@@ -83,7 +83,7 @@ void MediaPlugin::setupFactStore()
     connect(m_factStore, &FactStore::factUpdated, this, &MediaPlugin::onFactUpdated);
 
     m_privacy = privacyValueFromFact() != 0;
-    m_bluetooth = bluetoothValueFromFact() != 0;
+    m_bluetooth = bluetoothValueFromFact();
     m_muted = muteValueFromFact() != 0;
 }
 
@@ -288,14 +288,15 @@ void MediaPlugin::RequestPrivacyOverride(bool value)
 
 void MediaPlugin::RequestBluetoothOverride(bool value)
 {
+    // OHM request takes boolean but maps to "earpiece"/"default" fact value.
     if (m_factStore) {
         ensureFacts();
         FactEntry* e = m_factStore->getEntry(kFactBluetooth);
         if (e)
             e->setField(QStringLiteral("value"), value ? QStringLiteral("earpiece") : QStringLiteral("default"));
     } else {
-        m_bluetooth = value;
-        emit BluetoothOverride(value);
+        m_bluetooth = value ? 1 : 0;
+        emit BluetoothOverride(m_bluetooth);
     }
     qDebug() << "media: RequestBluetoothOverride" << value;
 }
@@ -357,8 +358,8 @@ void MediaPlugin::emitBluetooth(bool sendNow)
 {
     Q_UNUSED(sendNow);
     const int v = bluetoothValueFromFact();
-    m_bluetooth = (v != 0);
-    emit BluetoothOverride(v != 0);
+    m_bluetooth = v;
+    emit BluetoothOverride(v);
 }
 
 void MediaPlugin::emitMute(bool sendNow)
@@ -399,7 +400,20 @@ void MediaPlugin::privacyRequest(bool privacy)
 
 void MediaPlugin::bluetoothRequest(int value)
 {
-    RequestBluetoothOverride(value != 0);
+    // Compatibility helper: preserve tri-state where possible.
+    if (m_factStore) {
+        ensureFacts();
+        FactEntry* e = m_factStore->getEntry(kFactBluetooth);
+        if (e) {
+            QString s = QStringLiteral("default");
+            if (value < 0) s = QStringLiteral("disconnected");
+            else if (value > 0) s = QStringLiteral("earpiece");
+            e->setField(QStringLiteral("value"), s);
+        }
+    } else {
+        m_bluetooth = value;
+        emit BluetoothOverride(value);
+    }
 }
 
 bool MediaPlugin::muteQuery() const
@@ -414,7 +428,7 @@ bool MediaPlugin::privacyQuery() const
 
 int MediaPlugin::bluetoothQuery() const
 {
-    return m_bluetooth ? 1 : 0;
+    return m_bluetooth;
 }
 
 void MediaPlugin::sendStreamInfo(const QString& oper, const QString& group, const QString& appId,

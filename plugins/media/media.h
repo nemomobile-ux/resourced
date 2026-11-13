@@ -52,7 +52,7 @@ public slots:
 
 signals:
     void PrivacyOverride(bool value);
-    void BluetoothOverride(bool value);
+    void BluetoothOverride(int value);
     void Mute(bool value);
 
     // Internal compatibility signal
@@ -85,7 +85,7 @@ private:
 
     bool m_muted = false;
     bool m_privacy = false;
-    bool m_bluetooth = false;
+    int m_bluetooth = 0;
 
     QDBusInterface* m_resourceManager = nullptr;
     QHash<QString, uint> m_groupClients;
