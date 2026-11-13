@@ -40,7 +40,8 @@ QDBusConnection DbusPlugin::connectionFor(const QString& busType) const
 
 void DbusPlugin::init(QObject* context)
 {
-    Q_UNUSED(context);
+    if (context)
+        context->setProperty("dbusPlugin", QVariant::fromValue(static_cast<QObject*>(this)));
 
     QDBusConnection sys = QDBusConnection::systemBus();
     if (sys.isConnected()) {

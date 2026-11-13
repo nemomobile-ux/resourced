@@ -68,6 +68,19 @@ void PluginManager::loadPlugins()
     }
 }
 
+ResourcePlugin* PluginManager::plugin(const QString& name) const
+{
+    for (PluginHandle* handle : m_plugins) {
+        if (!handle || !handle->plugin)
+            continue;
+        const QString pluginName = handle->plugin->name();
+        if (pluginName == name)
+            return handle->plugin;
+        // Also allow lookup by loaded label (filename fallback)
+    }
+    return nullptr;
+}
+
 void PluginManager::unloadPlugins()
 {
     for (PluginHandle* handle : m_plugins) {

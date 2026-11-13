@@ -27,6 +27,7 @@ public:
     void unloadPlugins();
 
     QStringList loadedPlugins() const { return m_loaded; }
+    ResourcePlugin* plugin(const QString& name) const;
 
 private:
     QString m_directory;

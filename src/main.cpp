@@ -98,6 +98,7 @@ int main(int argc, char* argv[])
     }
 
     PluginManager pluginManager(pluginDirectory, manager);
+    manager->setProperty("pluginManager", QVariant::fromValue(static_cast<QObject*>(&pluginManager)));
     pluginManager.loadPlugins();
 
     ManagerAdaptor adaptor(manager);
