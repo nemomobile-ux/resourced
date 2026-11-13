@@ -9,6 +9,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QDBusInterface>
 
 class MediaPlugin : public ResourcePlugin {
     Q_OBJECT
@@ -29,6 +30,9 @@ public slots:
                             const QString& method, const QString& pattern);
     void unregisterAudioStream(const QString& group, const QString& appId);
 
+    void acquireResources();
+    void releaseResources();
+
 signals:
     void muteChanged(bool muted);
     void privacyChanged(bool privacy);
@@ -40,6 +44,10 @@ private:
     bool m_muted = false;
     bool m_privacy = false;
     int m_bluetooth = 0;
+
+    QDBusInterface* m_resourceManager = nullptr;
+    uint m_clientId = 0;
+    uint m_reqno = 0;
 };
 
 #endif // MEDIAPLUGIN_H
