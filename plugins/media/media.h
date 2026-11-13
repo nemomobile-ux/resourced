@@ -85,6 +85,12 @@ private:
     void connectToSessionBusAddress(const QString& address);
     void disconnectDynamicSessionBus();
 
+    // dres/policy compatibility shim
+    bool dresPrivacyOverrideRequest(bool value);
+    bool dresMuteRequest(bool value);
+    bool dresBluetoothOverrideRequest(bool value);
+    QString bluetoothResetState() const;
+
     FactStore* m_factStore = nullptr;
 
     bool m_muted = false;

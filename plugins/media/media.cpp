@@ -321,77 +321,146 @@ int MediaPlugin::muteValueFromFact() const
     return e->field(QStringLiteral("value")).toInt();
 }
 
+QString MediaPlugin::bluetoothResetState() const
+{
+    // Policy shim: emulate reset_bluetooth_override decision.
+    // If a connected Bluetooth audio device appears available, reset to "default";
+    // otherwise reset to "disconnected".
+    if (m_factStore) {
+        // Common OHM/Sailfish fact names (best-effort heuristic).
+        for (FactEntry* e : m_factStore->facts(QStringLiteral("com.nokia.policy.connected_bt_device"))) {
+            const QString type = e->field(QStringLiteral("type")).toString();
+            if (!type.isEmpty())
+                return QStringLiteral("default");
+            // presence alone suggests a connected BT device
+            return QStringLiteral("default");
+        }
+        for (FactEntry* e : m_factStore->facts(QStringLiteral("com.nokia.policy.audio_device_accessible"))) {
+            const QString device = e->field(QStringLiteral("device")).toString();
+            const QString type = e->field(QStringLiteral("type")).toString();
+            if (device.contains(QStringLiteral("bluetooth"), Qt::CaseInsensitive) ||
+                device.contains(QStringLiteral("bthsp"), Qt::CaseInsensitive) ||
+                device.contains(QStringLiteral("bthfp"), Qt::CaseInsensitive) ||
+                device.contains(QStringLiteral("bta2dp"), Qt::CaseInsensitive) ||
+                type.contains(QStringLiteral("bluetooth"), Qt::CaseInsensitive)) {
+                return QStringLiteral("default");
+            }
+        }
+    }
+    return QStringLiteral("disconnected");
+}
+
+bool MediaPlugin::dresPrivacyOverrideRequest(bool value)
+{
+    // Emulate dres privacy_override_request goal + fact update side effect.
+    if (!m_factStore)
+        return false;
+    ensureFacts();
+    FactEntry* e = m_factStore->getEntry(kFactPrivacy);
+    if (!e)
+        return false;
+    e->setField(QStringLiteral("value"), value ? QStringLiteral("public") : QStringLiteral("default"));
+    return true;
+}
+
+bool MediaPlugin::dresMuteRequest(bool value)
+{
+    // Emulate dres audio_mute_request goal + fact update side effect.
+    if (!m_factStore)
+        return false;
+    ensureFacts();
+    FactEntry* e = m_factStore->getEntry(kFactMute);
+    if (!e)
+        return false;
+    e->setField(QStringLiteral("value"), value ? 1 : 0);
+    return true;
+}
+
+bool MediaPlugin::dresBluetoothOverrideRequest(bool value)
+{
+    // Emulate dres bluetooth_override_request / reset_bluetooth_override goals.
+    if (!m_factStore)
+        return false;
+    ensureFacts();
+    FactEntry* e = m_factStore->getEntry(kFactBluetooth);
+    if (!e)
+        return false;
+
+    if (value) {
+        e->setField(QStringLiteral("value"), QStringLiteral("earpiece"));
+    } else {
+        e->setField(QStringLiteral("value"), bluetoothResetState());
+    }
+    return true;
+}
+
 void MediaPlugin::RequestPrivacyOverride(bool value)
 {
+    qDebug() << "media: RequestPrivacyOverride" << value;
     if (m_factStore) {
-        ensureFacts();
-        FactEntry* e = m_factStore->getEntry(kFactPrivacy);
-        if (e)
-            e->setField(QStringLiteral("value"), value ? QStringLiteral("public") : QStringLiteral("default"));
+        if (!dresPrivacyOverrideRequest(value)) {
+            sendErrorReply(QStringLiteral("org.maemo.Error.Failed"), QStringLiteral("Policy error"));
+            return;
+        }
     } else {
         m_privacy = value;
         emit PrivacyOverride(value);
     }
-    qDebug() << "media: RequestPrivacyOverride" << value;
 }
 
 void MediaPlugin::RequestBluetoothOverride(bool value)
 {
-    // OHM request takes boolean but maps to "earpiece"/"default" fact value.
+    qDebug() << "media: RequestBluetoothOverride" << value;
     if (m_factStore) {
-        ensureFacts();
-        FactEntry* e = m_factStore->getEntry(kFactBluetooth);
-        if (e)
-            e->setField(QStringLiteral("value"), value ? QStringLiteral("earpiece") : QStringLiteral("default"));
+        if (!dresBluetoothOverrideRequest(value)) {
+            sendErrorReply(QStringLiteral("org.maemo.Error.Failed"), QStringLiteral("Policy error"));
+            return;
+        }
     } else {
         m_bluetooth = value ? 1 : 0;
         emit BluetoothOverride(m_bluetooth);
     }
-    qDebug() << "media: RequestBluetoothOverride" << value;
 }
 
 void MediaPlugin::RequestMute(bool value)
 {
+    qDebug() << "media: RequestMute" << value;
     if (m_factStore) {
-        ensureFacts();
-        FactEntry* e = m_factStore->getEntry(kFactMute);
-        if (e)
-            e->setField(QStringLiteral("value"), value ? 1 : 0);
+        if (!dresMuteRequest(value)) {
+            sendErrorReply(QStringLiteral("org.maemo.Error.Failed"), QStringLiteral("Policy error"));
+            return;
+        }
     } else {
         m_muted = value;
         emit Mute(value);
     }
-    qDebug() << "media: RequestMute" << value;
 }
 
 void MediaPlugin::GetPrivacyOverride()
 {
     // OHM: query factstore, queue/signal current value, return method success if query ok.
-    if (!m_factStore) {
+    if (!m_factStore || !m_factStore->getEntry(kFactPrivacy)) {
         sendErrorReply(QStringLiteral("org.maemo.Error.Failed"), QStringLiteral("Policy error"));
         return;
     }
-    ensureFacts();
     emitPrivacy(false);
 }
 
 void MediaPlugin::GetBluetoothOverride()
 {
-    if (!m_factStore) {
+    if (!m_factStore || !m_factStore->getEntry(kFactBluetooth)) {
         sendErrorReply(QStringLiteral("org.maemo.Error.Failed"), QStringLiteral("Policy error"));
         return;
     }
-    ensureFacts();
     emitBluetooth(false);
 }
 
 void MediaPlugin::GetMute()
 {
-    if (!m_factStore) {
+    if (!m_factStore || !m_factStore->getEntry(kFactMute)) {
         sendErrorReply(QStringLiteral("org.maemo.Error.Failed"), QStringLiteral("Policy error"));
         return;
     }
-    ensureFacts();
     emitMute(false);
 }
 
