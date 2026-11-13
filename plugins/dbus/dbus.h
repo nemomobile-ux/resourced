@@ -7,11 +7,30 @@
 
 #include "plugin/resourceplugin.h"
 
+#include <QObject>
+#include <QString>
+
 class DbusPlugin : public ResourcePlugin {
+    Q_OBJECT
 public:
     QString name() const override;
     void init(QObject* context) override;
     void destroy() override;
+
+public slots:
+    bool addMethod(const QString& busType, const QString& path, const QString& interfaceName,
+                   const QString& member, const QString& signature);
+    bool delMethod(const QString& busType, const QString& path, const QString& interfaceName,
+                   const QString& member, const QString& signature);
+    bool addSignal(const QString& busType, const QString& path, const QString& interfaceName,
+                   const QString& member, const QString& signature, const QString& sender);
+    bool delSignal(const QString& busType, const QString& path, const QString& interfaceName,
+                   const QString& member, const QString& signature, const QString& sender);
+    bool addWatch(const QString& busType, const QString& name);
+
+private:
+    void* registerHandler(const QString& busType, const QString& path, const QString& interfaceName,
+                          const QString& member, const QString& signature);
 };
 
 #endif // DBUSPLUGIN_H
