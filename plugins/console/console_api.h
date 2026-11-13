@@ -43,6 +43,38 @@ public:
         return written;
     }
 
+    int openConsole(const QString& endpoint, bool allowMultiple = false)
+    {
+        int id = -1;
+        if (m_plugin) {
+            QMetaObject::invokeMethod(m_plugin, "openConsole", Qt::DirectConnection,
+                                      Q_RETURN_ARG(int, id),
+                                      Q_ARG(QString, endpoint), Q_ARG(bool, allowMultiple));
+        }
+        return id;
+    }
+
+    int closeConsole(int id)
+    {
+        int ret = -1;
+        if (m_plugin) {
+            QMetaObject::invokeMethod(m_plugin, "closeConsole", Qt::DirectConnection,
+                                      Q_RETURN_ARG(int, ret), Q_ARG(int, id));
+        }
+        return ret;
+    }
+
+    int writeConsole(int id, const QString& text)
+    {
+        int written = -1;
+        if (m_plugin) {
+            QMetaObject::invokeMethod(m_plugin, "writeConsole", Qt::DirectConnection,
+                                      Q_RETURN_ARG(int, written),
+                                      Q_ARG(int, id), Q_ARG(QString, text));
+        }
+        return written;
+    }
+
 private:
     QObject* m_plugin = nullptr;
 };

@@ -15,6 +15,50 @@
 #include <QTcpSocket>
 #include <functional>
 
+class ConsoleEndpoint : public QObject {
+    Q_OBJECT
+public:
+    using InputHandler = std::function<void(int id, const QString& line)>;
+    using OpenedHandler = std::function<void(int id, QTcpSocket* socket)>;
+    using ClosedHandler = std::function<void(int id)>;
+
+    ConsoleEndpoint(const QString& endpoint, bool allowMultiple, QObject* parent = nullptr);
+    ~ConsoleEndpoint() override;
+
+    bool start();
+    void stop();
+
+    int id() const { return m_id; }
+    QString endpoint() const { return m_endpoint; }
+    int write(const QByteArray& data);
+
+    void setHandlers(OpenedHandler opened, ClosedHandler closed, InputHandler input);
+
+signals:
+    void lineReceived(int id, const QString& line);
+
+private slots:
+    void onNewConnection();
+    void onReadyRead();
+    void onDisconnected();
+
+private:
+    void processBuffer(QTcpSocket* socket);
+
+    int m_id = -1;
+    QString m_endpoint;
+    bool m_allowMultiple = false;
+    QHostAddress m_address = QHostAddress::Any;
+    quint16 m_port = 0;
+    QTcpServer* m_server = nullptr;
+    QList<QTcpSocket*> m_clients;
+    QHash<QTcpSocket*, QByteArray> m_buffers;
+
+    OpenedHandler m_opened;
+    ClosedHandler m_closed;
+    InputHandler m_input;
+};
+
 class ConsolePlugin : public ResourcePlugin {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID "org.nemomobile.resourced.ResourcePlugin/1.0")
@@ -29,26 +73,27 @@ public:
     // In-process compatibility API for other plugins
     bool registerCommand(const QString& name, CommandHandler handler);
     bool unregisterCommand(const QString& name);
-    int writeToClient(const QString& text);
+
+    ConsoleEndpoint* endpointById(int id) const;
 
 public slots:
-    // Convenience slots
     QString executeCommand(const QString& line);
+    int writeToClient(const QString& text);
+    int openConsole(const QString& endpoint, bool allowMultiple = false);
+    int closeConsole(int id);
+    int writeConsole(int id, const QString& text);
 
 private:
-    void handleNewConnection();
-    void handleReadyRead(QTcpSocket* socket);
-    void handleDisconnected(QTcpSocket* socket);
     void loadConfig(QObject* context);
-    void processLine(QTcpSocket* socket, const QString& line);
     void registerBuiltinCommands();
+    void ensureDefaultEndpoint();
 
-    QTcpServer* m_server = nullptr;
-    QList<QTcpSocket*> m_clients;
+    ConsoleEndpoint* m_defaultEndpoint = nullptr;
+    QList<ConsoleEndpoint*> m_endpoints;
+
     QHostAddress m_address = QHostAddress::Any;
     quint16 m_port = 7777;
     bool m_allowMultiple = false;
-    QHash<QTcpSocket*, QByteArray> m_buffers;
     QHash<QString, CommandHandler> m_commands;
 };
 
