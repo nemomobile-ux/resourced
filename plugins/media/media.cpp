@@ -59,6 +59,20 @@ void MediaPlugin::bluetoothRequest(int value)
     emit bluetoothChanged(value);
 }
 
+void MediaPlugin::registerAudioStream(const QString& group, const QString& appId, const QString& property,
+                                      const QString& method, const QString& pattern)
+{
+    qDebug() << "media: audio stream register:" << group << appId << property << method << pattern;
+    emit audioStreamChanged(QStringLiteral("register"), group, appId, property, method, pattern);
+}
+
+void MediaPlugin::unregisterAudioStream(const QString& group, const QString& appId)
+{
+    qDebug() << "media: audio stream unregister:" << group << appId;
+    emit audioStreamChanged(QStringLiteral("unregister"), group, appId, QStringLiteral("media.name"),
+                            QStringLiteral("<unknown>"), QStringLiteral("<unknown>"));
+}
+
 extern "C" void* createPlugin()
 {
     return new MediaPlugin();

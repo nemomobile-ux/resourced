@@ -23,10 +23,16 @@ public slots:
     void privacyRequest(bool privacy);
     void bluetoothRequest(int value);
 
+    void registerAudioStream(const QString& group, const QString& appId, const QString& property,
+                            const QString& method, const QString& pattern);
+    void unregisterAudioStream(const QString& group, const QString& appId);
+
 signals:
     void muteChanged(bool muted);
     void privacyChanged(bool privacy);
     void bluetoothChanged(int value);
+    void audioStreamChanged(const QString& oper, const QString& group, const QString& appId,
+                            const QString& property, const QString& method, const QString& pattern);
 
 private:
     bool m_muted = false;
