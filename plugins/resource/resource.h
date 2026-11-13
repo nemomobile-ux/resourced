@@ -12,6 +12,8 @@
 #include <QTimer>
 
 class FactStore;
+class ResourceManager;
+class ResourceClient;
 
 class ResourcePluginCompat : public ResourcePlugin {
     Q_OBJECT
@@ -32,8 +34,11 @@ signals:
 
 private:
     void setupFactStore();
+    void syncClientResourceFact(uint clientId, const QString& resource, bool granted);
+    uint clientIdFromObject(QObject* client) const;
 
     QObject* m_context = nullptr;
+    ResourceManager* m_manager = nullptr;
     FactStore* m_factStore = nullptr;
     QHash<quintptr, QTimer*> m_timers;
     quintptr m_nextTimerId = 1;
