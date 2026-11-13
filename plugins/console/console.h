@@ -7,9 +7,11 @@
 
 #include "plugin/resourceplugin.h"
 
+#include <QHostAddress>
+#include <QList>
+#include <QObject>
 #include <QTcpServer>
 #include <QTcpSocket>
-#include <QList>
 
 class ConsolePlugin : public ResourcePlugin {
     Q_OBJECT
@@ -24,9 +26,12 @@ private:
     void handleNewConnection();
     void handleReadyRead(QTcpSocket* socket);
     void handleDisconnected(QTcpSocket* socket);
+    void loadConfig(QObject* context);
 
     QTcpServer* m_server = nullptr;
     QList<QTcpSocket*> m_clients;
+    QHostAddress m_address = QHostAddress::Any;
+    quint16 m_port = 7777;
 };
 
 #endif // CONSOLEPLUGIN_H

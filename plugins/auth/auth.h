@@ -7,9 +7,9 @@
 
 #include "plugin/resourceplugin.h"
 
+#include <QDBusContext>
 #include <QObject>
 #include <QString>
-#include <QDBusContext>
 
 class AuthPlugin : public ResourcePlugin, protected QDBusContext {
     Q_OBJECT
@@ -23,13 +23,21 @@ public:
     void destroy() override;
 
 public slots:
+    // D-Bus/internal request API (compatibility for resourced environment)
     int request(const QString& idType, const QString& id,
                 const QString& reqType, const QString& req);
     int pidQuery(const QString& busType, const QString& service);
 
+    // OHM-style convenience: returns 1 (granted) or 0 (denied)
+    int authRequest(const QString& idType, const QString& id,
+                    const QString& reqType, const QString& req);
+
 private:
+    void loadConfig(QObject* context);
     bool checkCredentials(const QString& idType, const QString& id,
                           const QString& reqType, const QString& req);
+
+    bool m_allowAll = true;
 };
 
 #endif // AUTHPLUGIN_H

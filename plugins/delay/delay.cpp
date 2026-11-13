@@ -45,10 +45,27 @@ void DelayPlugin::delayExecution(unsigned int delayMs, const QString& id)
     connect(timer, &QTimer::timeout, this, [this, id]() {
         qDebug() << "delay: timer fired for" << id;
         m_timers.remove(id);
+        emit delayExpired(id);
     });
     m_timers[id] = timer;
-    timer->start(delayMs);
+    timer->start(static_cast<int>(delayMs));
     qDebug() << "delay: scheduled" << id << "for" << delayMs << "ms";
+}
+
+bool DelayPlugin::cancelDelay(const QString& id)
+{
+    if (!m_timers.contains(id))
+        return false;
+    m_timers[id]->stop();
+    m_timers[id]->deleteLater();
+    m_timers.remove(id);
+    qDebug() << "delay: cancelled" << id;
+    return true;
+}
+
+bool DelayPlugin::hasDelay(const QString& id) const
+{
+    return m_timers.contains(id);
 }
 
 // Plugin instance is created by Qt's plugin system.

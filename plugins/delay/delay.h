@@ -7,9 +7,10 @@
 
 #include "plugin/resourceplugin.h"
 
-#include <QTimer>
 #include <QMap>
+#include <QObject>
 #include <QString>
+#include <QTimer>
 
 class DelayPlugin : public ResourcePlugin {
     Q_OBJECT
@@ -22,6 +23,11 @@ public:
 
 public slots:
     void delayExecution(unsigned int delayMs, const QString& id);
+    bool cancelDelay(const QString& id);
+    bool hasDelay(const QString& id) const;
+
+signals:
+    void delayExpired(const QString& id);
 
 private:
     QMap<QString, QTimer*> m_timers;

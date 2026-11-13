@@ -8,23 +8,48 @@
 
 #include <QDebug>
 #include <QHostAddress>
+#include <QSettings>
 
 QString ConsolePlugin::name() const
 {
     return QStringLiteral("console");
 }
 
+void ConsolePlugin::loadConfig(QObject* context)
+{
+    QString configFile;
+    if (context)
+        configFile = context->property("configFile").toString();
+    if (configFile.isEmpty())
+        configFile = QStringLiteral("/etc/resourced.conf");
+
+    QSettings settings(configFile, QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("Console"));
+    m_port = static_cast<quint16>(settings.value(QStringLiteral("Port"), 7777).toUInt());
+    const QString addr = settings.value(QStringLiteral("Address"), QStringLiteral("0.0.0.0")).toString();
+    settings.endGroup();
+
+    if (addr == QLatin1String("127.0.0.1") || addr == QLatin1String("localhost"))
+        m_address = QHostAddress::LocalHost;
+    else if (addr == QLatin1String("::") || addr == QLatin1String("any"))
+        m_address = QHostAddress::Any;
+    else {
+        QHostAddress parsed(addr);
+        m_address = parsed.isNull() ? QHostAddress::Any : parsed;
+    }
+}
+
 void ConsolePlugin::init(QObject* context)
 {
-    Q_UNUSED(context);
+    loadConfig(context);
 
     m_server = new QTcpServer(this);
     connect(m_server, &QTcpServer::newConnection, this, [this]() { handleNewConnection(); });
 
-    if (!m_server->listen(QHostAddress::Any, 7777)) {
-        qDebug() << "console: failed to listen on port 7777:" << m_server->errorString();
+    if (!m_server->listen(m_address, m_port)) {
+        qDebug() << "console: failed to listen on" << m_address.toString() << m_port << ":" << m_server->errorString();
     } else {
-        qDebug() << "console: listening on port 7777";
+        qDebug() << "console: listening on" << m_address.toString() << m_port;
     }
 }
 
@@ -79,9 +104,11 @@ void ConsolePlugin::handleReadyRead(QTcpSocket* socket)
             socket->disconnectFromHost();
             return;
         } else if (cmd == QLatin1String("help")) {
-            socket->write("commands: help, quit, plugins\n");
+            socket->write("commands: help, quit, plugins, status\n");
         } else if (cmd == QLatin1String("plugins")) {
             socket->write("console plugin active\n");
+        } else if (cmd == QLatin1String("status")) {
+            socket->write("resourced console ready\n");
         } else {
             socket->write("unknown command\n");
         }

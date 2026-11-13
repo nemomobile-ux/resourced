@@ -11,6 +11,7 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDebug>
+#include <QSettings>
 
 AuthPlugin::AuthPlugin()
 {
@@ -21,9 +22,23 @@ QString AuthPlugin::name() const
     return QStringLiteral("auth");
 }
 
+void AuthPlugin::loadConfig(QObject* context)
+{
+    QString configFile;
+    if (context)
+        configFile = context->property("configFile").toString();
+    if (configFile.isEmpty())
+        configFile = QStringLiteral("/etc/resourced.conf");
+
+    QSettings settings(configFile, QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("Auth"));
+    m_allowAll = settings.value(QStringLiteral("AllowAll"), true).toBool();
+    settings.endGroup();
+}
+
 void AuthPlugin::init(QObject* context)
 {
-    Q_UNUSED(context);
+    loadConfig(context);
 
     QDBusConnection bus = QDBusConnection::systemBus();
     if (!bus.registerService("org.maemo.auth")) {
@@ -47,6 +62,12 @@ void AuthPlugin::destroy()
 
 int AuthPlugin::request(const QString& idType, const QString& id,
                         const QString& reqType, const QString& req)
+{
+    return authRequest(idType, id, reqType, req);
+}
+
+int AuthPlugin::authRequest(const QString& idType, const QString& id,
+                            const QString& reqType, const QString& req)
 {
     qDebug() << "auth: request" << idType << id << reqType << req;
 
@@ -76,13 +97,14 @@ int AuthPlugin::pidQuery(const QString& busType, const QString& service)
 bool AuthPlugin::checkCredentials(const QString& idType, const QString& id,
                                   const QString& reqType, const QString& req)
 {
-    // Basic policy: allow non-empty requests. Real credential checks
-    // should be implemented according to system policy.
+    // OHM auth performed credential checks via system policy (e.g. SMACK/creds).
+    // This compatibility shim supports configurable default policy; integrate
+    // with platform credential backends for strict drop-in behavior.
     Q_UNUSED(idType);
     Q_UNUSED(id);
     Q_UNUSED(reqType);
     Q_UNUSED(req);
-    return true;
+    return m_allowAll;
 }
 
 // Plugin instance is created by Qt's plugin system.
