@@ -19,7 +19,7 @@ QString SignalingPlugin::name() const
 
 void SignalingPlugin::init(QObject* context)
 {
-    Q_UNUSED(context);
+    m_context = context;
 
     QDBusConnection bus = QDBusConnection::systemBus();
     if (!bus.registerService(QStringLiteral("com.nokia.policy"))) {
@@ -93,6 +93,22 @@ void SignalingPlugin::unregister_enforcement_point()
         sendErrorReply(QStringLiteral("org.freedesktop.DBus.Error.Failed"),
                        QStringLiteral("Enforcement point unregistration failed"));
     }
+}
+
+bool SignalingPlugin::emergency_call_active(bool active)
+{
+    QObject* telephony = m_context ? m_context->property("telephonyPlugin").value<QObject*>() : nullptr;
+    if (!telephony) {
+        qWarning() << "signaling: emergency_call_active requested but telephony plugin not available";
+        return false;
+    }
+    bool ok = false;
+    if (!QMetaObject::invokeMethod(telephony, "emergency_call_active", Qt::DirectConnection,
+                                   Q_RETURN_ARG(bool, ok), Q_ARG(bool, active))) {
+        qWarning() << "signaling: failed to delegate emergency_call_active to telephony plugin";
+        return false;
+    }
+    return ok;
 }
 
 void SignalingPlugin::onNameOwnerChanged(const QString& name, const QString& oldOwner, const QString& newOwner)
