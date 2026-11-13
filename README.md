@@ -76,6 +76,41 @@ AllowedSenders=org.nemomobile.*
 EnablePreemption=true
 ```
 
+### Route plugin
+
+The `route` plugin provides `org.nemomobile.Route.Manager`. If no route
+configuration is present, it starts with built-in default devices and features.
+You can define devices/features in `resourced.conf` (or `/etc/resourced/route.conf`)
+using `RouteDevice` and `RouteFeature` arrays:
+
+```ini
+[RouteDevice]
+size=2
+1\name=speaker
+1\device=speaker
+1\type=output|builtin
+1\available=true
+1\preferred=true
+1\active=true
+2\name=microphone
+2\device=microphone
+2\type=input|builtin
+2\available=true
+2\preferred=true
+2\active=true
+
+[RouteFeature]
+size=1
+1\name=fmradio
+1\allowed=1
+1\enabled=0
+```
+
+`type` tokens can be combined with `|`, `,`, or spaces (e.g. `output`, `input`,
+`builtin`, `wired`, `wireless`, `voice`, `headset`, `headphone`,
+`bluetooth_sco`, `bluetooth_a2dp`, `usb`, `unknown`). Status flags in `type`
+(`available`, `preferred`, `active`) are managed by the plugin at runtime.
+
 ## D-Bus service
 
 - Service: `org.maemo.resource.manager`
