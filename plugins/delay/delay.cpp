@@ -51,7 +51,4 @@ void DelayPlugin::delayExecution(unsigned int delayMs, const QString& id)
     qDebug() << "delay: scheduled" << id << "for" << delayMs << "ms";
 }
 
-extern "C" void* createPlugin()
-{
-    return new DelayPlugin();
-}
+// Plugin instance is created by Qt's plugin system.

@@ -1,5 +1,5 @@
 find_package(Qt6 REQUIRED COMPONENTS Core DBus)
-add_library(auth SHARED auth.cpp auth.h)
+add_library(auth SHARED auth.cpp)
 target_include_directories(auth PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(auth PRIVATE Qt6::Core Qt6::DBus)
 set_target_properties(auth PROPERTIES

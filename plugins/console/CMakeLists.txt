@@ -1,5 +1,5 @@
 find_package(Qt6 REQUIRED COMPONENTS Core Network)
-add_library(console SHARED console.cpp ${CMAKE_SOURCE_DIR}/src/plugin/resourceplugin.h)
+add_library(console SHARED console.cpp)
 target_include_directories(console PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(console PRIVATE Qt6::Core Qt6::Network)
 set_target_properties(console PROPERTIES

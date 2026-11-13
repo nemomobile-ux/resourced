@@ -80,7 +80,4 @@ void ConsolePlugin::handleDisconnected(QTcpSocket* socket)
     qDebug() << "console: client disconnected";
 }
 
-extern "C" void* createPlugin()
-{
-    return new ConsolePlugin();
-}
+// Plugin instance is created by Qt's plugin system.

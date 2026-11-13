@@ -13,14 +13,14 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <QLibrary>
+#include <QPluginLoader>
 
 #include "resourceplugin.h"
 
 class PluginManager : public QObject {
     Q_OBJECT
 public:
-    explicit PluginManager(const QString& directory, QObject* parent = nullptr);
+    explicit PluginManager(const QString& directory, QObject* context = nullptr, QObject* parent = nullptr);
     ~PluginManager() override;
 
     void loadPlugins();
@@ -30,8 +30,9 @@ public:
 
 private:
     QString m_directory;
+    QObject* m_context = nullptr;
     struct PluginHandle {
-        QLibrary library;
+        QPluginLoader* loader = nullptr;
         ResourcePlugin* plugin = nullptr;
     };
     QList<PluginHandle*> m_plugins;

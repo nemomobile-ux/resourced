@@ -24,6 +24,8 @@ public:
     virtual void destroy() = 0;
 };
 
-extern "C" typedef ResourcePlugin* (*CreateResourcePluginFunc)();
+#define ResourcePlugin_iid "org.nemomobile.resourced.ResourcePlugin/1.0"
+
+Q_DECLARE_INTERFACE(ResourcePlugin, ResourcePlugin_iid)
 
 #endif // RESOURCEPLUGIN_H

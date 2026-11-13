@@ -96,7 +96,7 @@ int main(int argc, char* argv[])
         settings.endGroup();
     }
 
-    PluginManager pluginManager(pluginDirectory);
+    PluginManager pluginManager(pluginDirectory, manager);
     pluginManager.loadPlugins();
 
     ManagerAdaptor adaptor(manager);

@@ -84,7 +84,4 @@ bool DbusPlugin::addWatch(const QString& busType, const QString& name)
     return true;
 }
 
-extern "C" void* createPlugin()
-{
-    return new DbusPlugin();
-}
+// Plugin instance is created by Qt's plugin system.

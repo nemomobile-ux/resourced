@@ -24,7 +24,4 @@ void ProfilePlugin::destroy()
     qDebug() << "profile plugin destroyed";
 }
 
-extern "C" void* createPlugin()
-{
-    return new ProfilePlugin();
-}
+// Plugin instance is created by Qt's plugin system.

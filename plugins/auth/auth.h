@@ -13,6 +13,8 @@
 
 class AuthPlugin : public ResourcePlugin, protected QDBusContext {
     Q_OBJECT
+    Q_PLUGIN_METADATA(IID "org.nemomobile.resourced.ResourcePlugin/1.0")
+    Q_INTERFACES(ResourcePlugin)
     Q_CLASSINFO("D-Bus Interface", "org.maemo.auth")
 public:
     AuthPlugin();

@@ -73,7 +73,4 @@ void MediaPlugin::unregisterAudioStream(const QString& group, const QString& app
                             QStringLiteral("<unknown>"), QStringLiteral("<unknown>"));
 }
 
-extern "C" void* createPlugin()
-{
-    return new MediaPlugin();
-}
+// Plugin instance is created by Qt's plugin system.

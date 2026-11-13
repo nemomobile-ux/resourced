@@ -11,11 +11,12 @@
 #include "util/logger.h"
 
 #include <QDir>
-#include <QLibrary>
+#include <QPluginLoader>
 
-PluginManager::PluginManager(const QString& directory, QObject* parent)
+PluginManager::PluginManager(const QString& directory, QObject* context, QObject* parent)
     : QObject(parent)
     , m_directory(directory)
+    , m_context(context)
 {
 }
 
@@ -39,31 +40,27 @@ void PluginManager::loadPlugins()
     for (const QString& entry : entries) {
         QString path = dir.absoluteFilePath(entry);
         PluginHandle* handle = new PluginHandle();
-        handle->library.setFileName(path);
-        if (!handle->library.load()) {
-            qCWarning(lcResourceDaemonCoreLog) << "Failed to load plugin" << path << handle->library.errorString();
+        handle->loader = new QPluginLoader(path, this);
+        QObject* instance = handle->loader->instance();
+        if (!instance) {
+            qCWarning(lcResourceDaemonCoreLog) << "Failed to load plugin" << path << handle->loader->errorString();
+            delete handle->loader;
             delete handle;
             continue;
         }
 
-        auto createPlugin = reinterpret_cast<void* (*)()>(handle->library.resolve("createPlugin"));
-        if (!createPlugin) {
-            qCWarning(lcResourceDaemonCoreLog) << "Plugin has no createPlugin():" << path;
-            handle->library.unload();
+        ResourcePlugin* plugin = qobject_cast<ResourcePlugin*>(instance);
+        if (!plugin) {
+            qCWarning(lcResourceDaemonCoreLog) << "Plugin is not a ResourcePlugin:" << path;
+            handle->loader->unload();
+            delete handle->loader;
             delete handle;
             continue;
         }
 
-        handle->plugin = static_cast<ResourcePlugin*>(createPlugin());
-        if (!handle->plugin) {
-            qCWarning(lcResourceDaemonCoreLog) << "Plugin factory returned null:" << path;
-            handle->library.unload();
-            delete handle;
-            continue;
-        }
-
+        handle->plugin = plugin;
         handle->plugin->setParent(this);
-        handle->plugin->init(this);
+        handle->plugin->init(m_context ? m_context : this);
 
         m_plugins.append(handle);
         m_loaded.append(handle->plugin->name().isEmpty() ? entry : handle->plugin->name());
@@ -76,9 +73,11 @@ void PluginManager::unloadPlugins()
     for (PluginHandle* handle : m_plugins) {
         if (handle->plugin) {
             handle->plugin->destroy();
-            delete handle->plugin;
         }
-        handle->library.unload();
+        if (handle->loader) {
+            handle->loader->unload();
+            delete handle->loader;
+        }
         delete handle;
     }
     m_plugins.clear();

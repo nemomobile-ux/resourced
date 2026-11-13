@@ -40,7 +40,4 @@ void TimestampPlugin::timestampAdd(const char* step)
     qDebug() << "timestamp:" << (step ? step : "") << QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
 }
 
-extern "C" void* createPlugin()
-{
-    return new TimestampPlugin();
-}
+// Plugin instance is created by Qt's plugin system.

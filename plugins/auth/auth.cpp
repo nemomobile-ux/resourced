@@ -85,7 +85,4 @@ bool AuthPlugin::checkCredentials(const QString& idType, const QString& id,
     return true;
 }
 
-extern "C" void* createPlugin()
-{
-    return new AuthPlugin();
-}
+// Plugin instance is created by Qt's plugin system.
