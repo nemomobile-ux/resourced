@@ -146,6 +146,7 @@ void ResourceManager::releaseAll(ResourceClient* client)
 
         client->removeResource(res);
         client->notifyLost(res);
+        emit resourceReleased(client, res);
     }
 }
 
@@ -252,6 +253,7 @@ void ResourceManager::reevaluateClient(ResourceClient *client, uint reqno)
             m_resourceOwners.remove(name);
         client->removeResource(name);
         client->notifyLost(name);
+        emit resourceReleased(client, name);
     }
 
     uint added = requested & ~currentGranted;
@@ -341,6 +343,8 @@ void ResourceManager::grant(ResourceClient* client,
 
     client->addResource(resource);
 
+    emit resourceGranted(client, resource);
+
     uint mask = resourceMask(resource);
     uint reqno = client->pendingReqno();
 
@@ -360,6 +364,7 @@ void ResourceManager::preempt(ResourceClient* oldClient,
 
     oldClient->removeResource(resource);
     oldClient->notifyLost(resource);
+    emit resourceReleased(oldClient, resource);
 
     grant(newClient, resource);
 }

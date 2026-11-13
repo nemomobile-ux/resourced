@@ -20,6 +20,7 @@ find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     DBus)
 
 add_subdirectory(src)
+add_subdirectory(plugins)
 add_subdirectory(tests)
 
 

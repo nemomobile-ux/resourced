@@ -78,6 +78,9 @@ signals:
     void audioSpecChanged(ResourceClient* client);
     void videoSpecChanged(ResourceClient* client);
 
+    void resourceGranted(ResourceClient* client, const QString& resource);
+    void resourceReleased(ResourceClient* client, const QString& resource);
+
 private:
     void grant(ResourceClient* client,
         const QString& resource);
