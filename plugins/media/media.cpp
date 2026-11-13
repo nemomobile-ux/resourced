@@ -59,10 +59,13 @@ void MediaPlugin::init(QObject* context)
                                            QStringLiteral("org.maemo.resource.manager"),
                                            sysBus, this);
 
-    // Listen for policy info signals (OHM handled on system bus).
+    // Listen for policy info and session notifications (OHM handled on system bus).
     sysBus.connect(QString(), QString(), QString::fromLatin1(kPolicyInterface),
                    QString::fromLatin1(kInfoSignal), this,
                    SLOT(onPolicyInfo(QString,QString,QString,QString)));
+    sysBus.connect(QString(), QString(), QString::fromLatin1(kPolicyInterface),
+                   QStringLiteral("NewSession"), this,
+                   SLOT(onNewSession(QString)));
 
     if (m_resourceManager && m_resourceManager->isValid()) {
         acquireResources();
@@ -137,6 +140,8 @@ void MediaPlugin::destroy()
 
     delete m_resourceManager;
     m_resourceManager = nullptr;
+
+    disconnectDynamicSessionBus();
 
     if (m_sessionRegistered)
         unregisterPlaybackManager(QDBusConnection::sessionBus());
@@ -241,6 +246,50 @@ void MediaPlugin::onPolicyInfo(const QString& type, const QString& media, const 
         acquireGroup(group);
     else
         releaseGroup(group);
+}
+
+void MediaPlugin::disconnectDynamicSessionBus()
+{
+    if (m_dynamicSessionName.isEmpty())
+        return;
+
+    QDBusConnection conn(m_dynamicSessionName);
+    if (conn.isConnected()) {
+        unregisterPlaybackManager(conn);
+        QDBusConnection::disconnectFromBus(m_dynamicSessionName);
+    }
+    m_dynamicSessionName.clear();
+    m_dynamicSessionRegistered = false;
+}
+
+void MediaPlugin::connectToSessionBusAddress(const QString& address)
+{
+    disconnectDynamicSessionBus();
+
+    if (address.isEmpty() || address == QLatin1String("<failure>"))
+        return;
+
+    const QString name = QStringLiteral("resourced-media-session");
+    QDBusConnection conn = QDBusConnection::connectToBus(address, name);
+    if (!conn.isConnected()) {
+        qWarning() << "media: failed to connect to session bus address" << address << conn.lastError().message();
+        QDBusConnection::disconnectFromBus(name);
+        return;
+    }
+
+    m_dynamicSessionName = name;
+    m_dynamicSessionRegistered = registerPlaybackManager(conn);
+    if (!m_dynamicSessionRegistered) {
+        qWarning() << "media: failed to register Playback.Manager on dynamic session bus";
+    } else {
+        qDebug() << "media: connected Playback.Manager to session bus" << address;
+    }
+}
+
+void MediaPlugin::onNewSession(const QString& address)
+{
+    qDebug() << "media: NewSession notification" << address;
+    connectToSessionBusAddress(address);
 }
 
 int MediaPlugin::privacyValueFromFact() const

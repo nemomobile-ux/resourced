@@ -7,6 +7,7 @@
 
 #include "plugin/resourceplugin.h"
 
+#include <QDBusConnection>
 #include <QDBusContext>
 #include <QDBusInterface>
 #include <QDBusMessage>
@@ -62,6 +63,7 @@ signals:
 private slots:
     void onFactUpdated(FactEntry* entry, const QString& fieldName, const QVariant& value);
     void onPolicyInfo(const QString& type, const QString& media, const QString& group, const QString& state);
+    void onNewSession(const QString& address);
 
 private:
     void setupFactStore();
@@ -80,6 +82,8 @@ private:
     int muteValueFromFact() const;
     bool registerPlaybackManager(QDBusConnection bus);
     void unregisterPlaybackManager(QDBusConnection bus);
+    void connectToSessionBusAddress(const QString& address);
+    void disconnectDynamicSessionBus();
 
     FactStore* m_factStore = nullptr;
 
@@ -92,6 +96,8 @@ private:
     uint m_reqno = 0;
     bool m_sessionRegistered = false;
     bool m_systemRegistered = false;
+    bool m_dynamicSessionRegistered = false;
+    QString m_dynamicSessionName;
 };
 
 #endif // MEDIAPLUGIN_H
