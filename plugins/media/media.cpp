@@ -488,9 +488,24 @@ void MediaPlugin::sendStreamInfo(const QString& oper, const QString& group, cons
                                                   QString::fromLatin1(kStreamInfoSignal));
     msg << oper << group << appId << prop << method << arg;
 
-    QDBusConnection sysBus = QDBusConnection::systemBus();
-    if (!sysBus.send(msg))
-        qWarning() << "media: failed to send stream_info signal";
+    // OHM sent stream_info on session bus.
+    bool sent = false;
+    if (!m_dynamicSessionName.isEmpty()) {
+        QDBusConnection dyn(m_dynamicSessionName);
+        if (dyn.isConnected())
+            sent = dyn.send(msg) || sent;
+    }
+
+    QDBusConnection sessBus = QDBusConnection::sessionBus();
+    if (sessBus.isConnected())
+        sent = sessBus.send(msg) || sent;
+
+    if (!sent) {
+        // Fallback for resourced-only environments.
+        QDBusConnection sysBus = QDBusConnection::systemBus();
+        if (!sysBus.send(msg))
+            qWarning() << "media: failed to send stream_info signal";
+    }
 }
 
 void MediaPlugin::registerAudioStream(const QString& group, const QString& appId, const QString& property,
