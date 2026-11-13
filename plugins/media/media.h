@@ -26,6 +26,10 @@ public slots:
     void privacyRequest(bool privacy);
     void bluetoothRequest(int value);
 
+    bool muteQuery() const;
+    bool privacyQuery() const;
+    int bluetoothQuery() const;
+
     void registerAudioStream(const QString& group, const QString& appId, const QString& property,
                             const QString& method, const QString& pattern);
     void unregisterAudioStream(const QString& group, const QString& appId);

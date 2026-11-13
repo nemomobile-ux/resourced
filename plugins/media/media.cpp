@@ -134,6 +134,21 @@ void MediaPlugin::bluetoothRequest(int value)
     emit bluetoothChanged(value);
 }
 
+bool MediaPlugin::muteQuery() const
+{
+    return m_muted;
+}
+
+bool MediaPlugin::privacyQuery() const
+{
+    return m_privacy;
+}
+
+int MediaPlugin::bluetoothQuery() const
+{
+    return m_bluetooth;
+}
+
 void MediaPlugin::registerAudioStream(const QString& group, const QString& appId, const QString& property,
                                       const QString& method, const QString& pattern)
 {
