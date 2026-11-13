@@ -46,7 +46,7 @@ private:
     int m_bluetooth = 0;
 
     QDBusInterface* m_resourceManager = nullptr;
-    uint m_clientId = 0;
+    QList<uint> m_clientIds;
     uint m_reqno = 0;
 };
 

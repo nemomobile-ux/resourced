@@ -61,49 +61,56 @@ void MediaPlugin::acquireResources()
     if (!m_resourceManager || !m_resourceManager->isValid())
         return;
 
-    QDBusReply<QVariantList> reply = m_resourceManager->call("register",
-        1, 0, ++m_reqno, 1u, 0u, 0u, 0u, "plugin/media", "media", 50u);
+    const QStringList groups = {QStringLiteral("ringtone"), QStringLiteral("alarm")};
+    uint id = 1;
+    for (const QString& group : groups) {
+        QDBusReply<QVariantList> reply = m_resourceManager->call("register",
+            1, 0, ++m_reqno, 1u, 0u, 0u, 0u, "plugin/media", group, 50u);
 
-    if (!reply.isValid()) {
-        qWarning() << "media: register failed:" << reply.error().message();
-        return;
-    }
+        if (!reply.isValid()) {
+            qWarning() << "media: register failed for" << group << reply.error().message();
+            continue;
+        }
 
-    QVariantList args = reply.value();
-    if (args.size() < 2) {
-        qWarning() << "media: invalid register reply";
-        return;
-    }
+        QVariantList args = reply.value();
+        if (args.size() < 2) {
+            qWarning() << "media: invalid register reply for" << group;
+            continue;
+        }
 
-    m_clientId = args[1].toUInt();
-    qDebug() << "media: registered client id" << m_clientId;
+        uint clientId = args[1].toUInt();
+        m_clientIds.append(clientId);
+        qDebug() << "media: registered client id" << clientId << "for" << group;
 
-    QDBusMessage acqReply = m_resourceManager->call("acquire", 3, m_clientId, ++m_reqno);
-    if (acqReply.type() == QDBusMessage::ErrorMessage) {
-        qWarning() << "media: acquire failed:" << acqReply.errorMessage();
-    } else {
-        qDebug() << "media: acquire requested";
+        QDBusMessage acqReply = m_resourceManager->call("acquire", 3, clientId, ++m_reqno);
+        if (acqReply.type() == QDBusMessage::ErrorMessage) {
+            qWarning() << "media: acquire failed for" << group << acqReply.errorMessage();
+        } else {
+            qDebug() << "media: acquire requested for" << group;
+        }
+
+        ++id;
     }
 }
 
 void MediaPlugin::releaseResources()
 {
-    if (!m_resourceManager || !m_resourceManager->isValid() || m_clientId == 0)
+    if (!m_resourceManager || !m_resourceManager->isValid())
         return;
 
-    QDBusMessage reply = m_resourceManager->call("release", 0, m_clientId, ++m_reqno);
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        qWarning() << "media: release failed:" << reply.errorMessage();
-    } else {
-        qDebug() << "media: released resources";
+    for (uint clientId : m_clientIds) {
+        QDBusMessage reply = m_resourceManager->call("release", 0, clientId, ++m_reqno);
+        if (reply.type() == QDBusMessage::ErrorMessage) {
+            qWarning() << "media: release failed:" << reply.errorMessage();
+        }
+
+        QDBusMessage unreg = m_resourceManager->call("unregister", 0, clientId, ++m_reqno);
+        if (unreg.type() == QDBusMessage::ErrorMessage) {
+            qWarning() << "media: unregister failed:" << unreg.errorMessage();
+        }
     }
 
-    QDBusMessage unreg = m_resourceManager->call("unregister", 0, m_clientId, ++m_reqno);
-    if (unreg.type() == QDBusMessage::ErrorMessage) {
-        qWarning() << "media: unregister failed:" << unreg.errorMessage();
-    }
-
-    m_clientId = 0;
+    m_clientIds.clear();
 }
 
 void MediaPlugin::muteRequest(bool muted)
