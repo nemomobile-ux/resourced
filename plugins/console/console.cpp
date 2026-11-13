@@ -65,9 +65,27 @@ void ConsolePlugin::handleReadyRead(QTcpSocket* socket)
     if (!socket)
         return;
 
-    QByteArray data = socket->readAll();
-    qDebug() << "console: input:" << data.trimmed();
-    socket->write("OK\n");
+    while (socket->canReadLine()) {
+        QByteArray line = socket->readLine().trimmed();
+        const QString cmd = QString::fromUtf8(line);
+
+        if (cmd.isEmpty())
+            continue;
+
+        qDebug() << "console: command:" << cmd;
+
+        if (cmd == QLatin1String("quit") || cmd == QLatin1String("exit")) {
+            socket->write("bye\n");
+            socket->disconnectFromHost();
+            return;
+        } else if (cmd == QLatin1String("help")) {
+            socket->write("commands: help, quit, plugins\n");
+        } else if (cmd == QLatin1String("plugins")) {
+            socket->write("console plugin active\n");
+        } else {
+            socket->write("unknown command\n");
+        }
+    }
 }
 
 void ConsolePlugin::handleDisconnected(QTcpSocket* socket)
