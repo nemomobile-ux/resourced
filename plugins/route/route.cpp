@@ -10,6 +10,7 @@
 #include <QDBusError>
 #include <QDBusMetaType>
 #include <QDebug>
+#include <QRegularExpression>
 
 namespace {
 
@@ -55,13 +56,30 @@ QString RoutePlugin::name() const
     return QStringLiteral("route");
 }
 
-void RoutePlugin::init(QObject* context)
+uint RoutePlugin::parseTypeString(const QString& typeStr) const
 {
-    Q_UNUSED(context);
+    uint type = 0;
+    const QStringList parts = typeStr.split(QRegularExpression("[|,\\s]+"), Qt::SkipEmptyParts);
+    for (const QString& raw : parts) {
+        const QString p = raw.trimmed().toLower();
+        if (p == QLatin1String("output") || p == QLatin1String("sink")) type |= OHM_EXT_ROUTE_TYPE_OUTPUT;
+        else if (p == QLatin1String("input") || p == QLatin1String("source")) type |= OHM_EXT_ROUTE_TYPE_INPUT;
+        else if (p == QLatin1String("builtin")) type |= OHM_EXT_ROUTE_TYPE_BUILTIN;
+        else if (p == QLatin1String("wired")) type |= OHM_EXT_ROUTE_TYPE_WIRED;
+        else if (p == QLatin1String("wireless")) type |= OHM_EXT_ROUTE_TYPE_WIRELESS;
+        else if (p == QLatin1String("voice")) type |= OHM_EXT_ROUTE_TYPE_VOICE;
+        else if (p == QLatin1String("bluetooth_sco")) type |= OHM_EXT_ROUTE_TYPE_BLUETOOTH_SCO;
+        else if (p == QLatin1String("bluetooth_a2dp")) type |= OHM_EXT_ROUTE_TYPE_BLUETOOTH_A2DP;
+        else if (p == QLatin1String("headset")) type |= OHM_EXT_ROUTE_TYPE_HEADSET;
+        else if (p == QLatin1String("headphone")) type |= OHM_EXT_ROUTE_TYPE_HEADPHONE;
+        else if (p == QLatin1String("usb")) type |= OHM_EXT_ROUTE_TYPE_USB;
+        else if (p == QLatin1String("unknown")) type |= OHM_EXT_ROUTE_TYPE_UNKNOWN;
+    }
+    return type;
+}
 
-    qDBusRegisterMetaType<RouteFeature>();
-
-    // Seed with common defaults to provide a functional route manager.
+void RoutePlugin::loadDefaults()
+{
     m_mappings = {
         {QStringLiteral("speaker"), OHM_EXT_ROUTE_TYPE_OUTPUT | OHM_EXT_ROUTE_TYPE_BUILTIN,
          QStringLiteral("speaker"), OHM_EXT_ROUTE_TYPE_OUTPUT | OHM_EXT_ROUTE_TYPE_BUILTIN, true, true, true},
@@ -80,6 +98,66 @@ void RoutePlugin::init(QObject* context)
         {QStringLiteral("fmradio"), 1, 0},
         {QStringLiteral("voicecallrecord"), 1, 0},
     };
+}
+
+void RoutePlugin::loadConfig(const QString& configFile)
+{
+    if (configFile.isEmpty())
+        return;
+
+    QSettings settings(configFile, QSettings::IniFormat);
+
+    const int deviceCount = settings.beginReadArray(QStringLiteral("RouteDevice"));
+    if (deviceCount > 0) {
+        m_mappings.clear();
+        for (int i = 0; i < deviceCount; ++i) {
+            settings.setArrayIndex(i);
+            AudioMapping m;
+            m.commonName = settings.value(QStringLiteral("name")).toString();
+            m.deviceName = settings.value(QStringLiteral("device"), m.commonName).toString();
+            const uint type = parseTypeString(settings.value(QStringLiteral("type")).toString());
+            m.commonType = type;
+            m.deviceType = type;
+            m.available = settings.value(QStringLiteral("available"), false).toBool();
+            m.preferred = settings.value(QStringLiteral("preferred"), false).toBool();
+            m.active = settings.value(QStringLiteral("active"), false).toBool();
+            if (!m.commonName.isEmpty())
+                m_mappings.append(m);
+        }
+    }
+    settings.endArray();
+
+    const int featureCount = settings.beginReadArray(QStringLiteral("RouteFeature"));
+    if (featureCount > 0) {
+        m_features.clear();
+        for (int i = 0; i < featureCount; ++i) {
+            settings.setArrayIndex(i);
+            RouteFeature f;
+            f.name = settings.value(QStringLiteral("name")).toString();
+            f.allowed = settings.value(QStringLiteral("allowed"), 1u).toUInt();
+            f.enabled = settings.value(QStringLiteral("enabled"), 0u).toUInt();
+            if (!f.name.isEmpty())
+                m_features.append(f);
+        }
+    }
+    settings.endArray();
+}
+
+void RoutePlugin::init(QObject* context)
+{
+    qDBusRegisterMetaType<RouteFeature>();
+
+    loadDefaults();
+
+    if (context) {
+        const QString configFile = context->property("configFile").toString();
+        loadConfig(configFile);
+        if (configFile.isEmpty()) {
+            loadConfig(QStringLiteral("/etc/resourced/route.conf"));
+        }
+    } else {
+        loadConfig(QStringLiteral("/etc/resourced/route.conf"));
+    }
 
     updateActiveRoutes();
 

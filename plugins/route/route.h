@@ -12,6 +12,7 @@
 #include <QDBusArgument>
 #include <QDBusContext>
 #include <QObject>
+#include <QSettings>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -75,6 +76,9 @@ private:
     AudioMapping* findPreferredOutput() const;
     void updateActiveRoutes();
     QVariantList makeRouteVariant(const AudioMapping& m) const;
+    void loadDefaults();
+    void loadConfig(const QString& configFile);
+    uint parseTypeString(const QString& typeStr) const;
 
     QVector<RouteFeature> m_features;
     QVector<AudioMapping> m_mappings;

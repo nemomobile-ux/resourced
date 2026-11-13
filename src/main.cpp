@@ -66,6 +66,7 @@ int main(int argc, char* argv[])
     ResourceManager* manager = new ResourceManager();
 
     QString configFile = findConfigFile();
+    manager->setProperty("configFile", configFile);
     if (!configFile.isEmpty()) {
         QSettings settings(configFile, QSettings::IniFormat);
         settings.beginGroup("Security");
