@@ -9,8 +9,12 @@
 
 #include <QDBusContext>
 #include <QDBusInterface>
+#include <QDBusMessage>
 #include <QObject>
 #include <QString>
+
+class FactStore;
+class FactEntry;
 
 class MediaPlugin : public ResourcePlugin, protected QDBusContext {
     Q_OBJECT
@@ -55,20 +59,39 @@ signals:
     void audioStreamChanged(const QString& oper, const QString& group, const QString& appId,
                             const QString& property, const QString& method, const QString& pattern);
 
+private slots:
+    void onFactUpdated(FactEntry* entry, const QString& fieldName, const QVariant& value);
+    void onPolicyInfo(const QString& type, const QString& media, const QString& group, const QString& state);
+
 private:
+    void setupFactStore();
+    void ensureFacts();
     void acquireResources();
     void releaseResources();
+    void acquireGroup(const QString& group);
+    void releaseGroup(const QString& group);
     void sendStreamInfo(const QString& oper, const QString& group, const QString& appId,
                         const QString& prop, const QString& method, const QString& arg);
-    void applyStateSignals(bool sendNow);
+    void emitPrivacy(bool sendNow);
+    void emitBluetooth(bool sendNow);
+    void emitMute(bool sendNow);
+    int privacyValueFromFact() const;
+    int bluetoothValueFromFact() const;
+    int muteValueFromFact() const;
+    bool registerPlaybackManager(QDBusConnection bus);
+    void unregisterPlaybackManager(QDBusConnection bus);
+
+    FactStore* m_factStore = nullptr;
 
     bool m_muted = false;
     bool m_privacy = false;
     bool m_bluetooth = false;
 
     QDBusInterface* m_resourceManager = nullptr;
-    QList<uint> m_clientIds;
+    QHash<QString, uint> m_groupClients;
     uint m_reqno = 0;
+    bool m_sessionRegistered = false;
+    bool m_systemRegistered = false;
 };
 
 #endif // MEDIAPLUGIN_H

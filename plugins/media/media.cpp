@@ -6,11 +6,15 @@
 
 #include "media.h"
 
+#include "factstore/factstore.h"
+
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusReply>
 #include <QDebug>
+#include <QHash>
 
 namespace {
 const char* kServiceName = "org.maemo.Playback.Manager";
@@ -19,7 +23,12 @@ const char* kInterface = "org.maemo.Playback.Manager";
 
 const char* kPolicyPath = "/com/nokia/policy/decision";
 const char* kPolicyInterface = "com.nokia.policy";
+const char* kInfoSignal = "info";
 const char* kStreamInfoSignal = "stream_info";
+
+const char* kFactPrivacy = "com.nokia.policy.privacy_override";
+const char* kFactMute = "com.nokia.policy.mute";
+const char* kFactBluetooth = "com.nokia.policy.bluetooth_override";
 }
 
 QString MediaPlugin::name() const
@@ -29,20 +38,20 @@ QString MediaPlugin::name() const
 
 void MediaPlugin::init(QObject* context)
 {
-    Q_UNUSED(context);
+    if (context) {
+        m_factStore = qobject_cast<FactStore*>(context->property("factStore").value<QObject*>());
+    }
+    if (!m_factStore)
+        m_factStore = FactStore::instance();
+
+    setupFactStore();
 
     QDBusConnection sysBus = QDBusConnection::systemBus();
+    m_systemRegistered = registerPlaybackManager(sysBus);
 
-    // Expose OHM-compatible Playback.Manager API on system bus for resourced environment.
-    // (OHM used session bus with session notifications; session-bus integration can be added separately.)
-    if (!sysBus.registerService(QString::fromLatin1(kServiceName))) {
-        qWarning() << "media: cannot register service" << kServiceName << ":" << sysBus.lastError().message();
-    }
-    if (!sysBus.registerObject(QString::fromLatin1(kObjectPath), this,
-                               QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals)) {
-        qWarning() << "media: cannot register object" << kObjectPath << ":" << sysBus.lastError().message();
-    } else {
-        qDebug() << "media plugin initialized (Playback.Manager API)";
+    QDBusConnection sessBus = QDBusConnection::sessionBus();
+    if (sessBus.isConnected()) {
+        m_sessionRegistered = registerPlaybackManager(sessBus);
     }
 
     m_resourceManager = new QDBusInterface(QStringLiteral("org.maemo.resource.manager"),
@@ -50,11 +59,76 @@ void MediaPlugin::init(QObject* context)
                                            QStringLiteral("org.maemo.resource.manager"),
                                            sysBus, this);
 
-    if (!m_resourceManager || !m_resourceManager->isValid()) {
-        qWarning() << "media: resource manager interface invalid:" << (m_resourceManager ? m_resourceManager->lastError().message() : QStringLiteral("null"));
-    } else {
+    // Listen for policy info signals (OHM handled on system bus).
+    sysBus.connect(QString(), QString(), QString::fromLatin1(kPolicyInterface),
+                   QString::fromLatin1(kInfoSignal), this,
+                   SLOT(onPolicyInfo(QString,QString,QString,QString)));
+
+    if (m_resourceManager && m_resourceManager->isValid()) {
         acquireResources();
+    } else {
+        qWarning() << "media: resource manager interface invalid";
     }
+
+    qDebug() << "media plugin initialized";
+}
+
+void MediaPlugin::setupFactStore()
+{
+    if (!m_factStore)
+        return;
+
+    ensureFacts();
+
+    connect(m_factStore, &FactStore::factUpdated, this, &MediaPlugin::onFactUpdated);
+
+    m_privacy = privacyValueFromFact() != 0;
+    m_bluetooth = bluetoothValueFromFact() != 0;
+    m_muted = muteValueFromFact() != 0;
+}
+
+void MediaPlugin::ensureFacts()
+{
+    if (!m_factStore)
+        return;
+
+    if (!m_factStore->getEntry(kFactPrivacy)) {
+        m_factStore->addFact(kFactPrivacy, {{QStringLiteral("value"), QStringLiteral("default")}});
+    }
+    if (!m_factStore->getEntry(kFactMute)) {
+        m_factStore->addFact(kFactMute, {{QStringLiteral("value"), 0}});
+    }
+    if (!m_factStore->getEntry(kFactBluetooth)) {
+        m_factStore->addFact(kFactBluetooth, {{QStringLiteral("value"), QStringLiteral("default")}});
+    }
+}
+
+bool MediaPlugin::registerPlaybackManager(QDBusConnection bus)
+{
+    if (!bus.isConnected())
+        return false;
+
+    bool ok = true;
+    if (!bus.registerService(QString::fromLatin1(kServiceName))) {
+        qWarning() << "media: cannot register service on" << bus.name() << ":" << bus.lastError().message();
+        ok = false;
+    }
+    if (!bus.registerObject(QString::fromLatin1(kObjectPath), this,
+                            QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals)) {
+        qWarning() << "media: cannot register object on" << bus.name() << ":" << bus.lastError().message();
+        ok = false;
+    }
+    if (ok)
+        qDebug() << "media: Playback.Manager API registered on" << bus.name();
+    return ok;
+}
+
+void MediaPlugin::unregisterPlaybackManager(QDBusConnection bus)
+{
+    if (!bus.isConnected())
+        return;
+    bus.unregisterObject(QString::fromLatin1(kObjectPath));
+    bus.unregisterService(QString::fromLatin1(kServiceName));
 }
 
 void MediaPlugin::destroy()
@@ -64,102 +138,252 @@ void MediaPlugin::destroy()
     delete m_resourceManager;
     m_resourceManager = nullptr;
 
-    QDBusConnection sysBus = QDBusConnection::systemBus();
-    sysBus.unregisterObject(QString::fromLatin1(kObjectPath));
-    sysBus.unregisterService(QString::fromLatin1(kServiceName));
+    if (m_sessionRegistered)
+        unregisterPlaybackManager(QDBusConnection::sessionBus());
+    if (m_systemRegistered)
+        unregisterPlaybackManager(QDBusConnection::systemBus());
+
+    m_sessionRegistered = false;
+    m_systemRegistered = false;
+
     qDebug() << "media plugin destroyed";
+}
+
+void MediaPlugin::acquireGroup(const QString& group)
+{
+    if (!m_resourceManager || !m_resourceManager->isValid() || group.isEmpty())
+        return;
+    if (m_groupClients.contains(group))
+        return;
+
+    QDBusReply<QVariantList> reply = m_resourceManager->call(QStringLiteral("register"),
+        1, 0, ++m_reqno, 1u, 0u, 0u, 0u, QStringLiteral("plugin/media"), group, 50u);
+
+    if (!reply.isValid()) {
+        qWarning() << "media: register failed for" << group << reply.error().message();
+        return;
+    }
+
+    QVariantList args = reply.value();
+    if (args.size() < 2) {
+        qWarning() << "media: invalid register reply for" << group;
+        return;
+    }
+
+    uint clientId = args[1].toUInt();
+    m_groupClients.insert(group, clientId);
+    qDebug() << "media: registered client id" << clientId << "for" << group;
+
+    QDBusMessage acqReply = m_resourceManager->call(QStringLiteral("acquire"), 3, clientId, ++m_reqno);
+    if (acqReply.type() == QDBusMessage::ErrorMessage) {
+        qWarning() << "media: acquire failed for" << group << acqReply.errorMessage();
+    }
+}
+
+void MediaPlugin::releaseGroup(const QString& group)
+{
+    if (!m_resourceManager || !m_resourceManager->isValid())
+        return;
+    if (!m_groupClients.contains(group))
+        return;
+
+    const uint clientId = m_groupClients.take(group);
+    QDBusMessage reply = m_resourceManager->call(QStringLiteral("release"), 0, clientId, ++m_reqno);
+    if (reply.type() == QDBusMessage::ErrorMessage) {
+        qWarning() << "media: release failed:" << reply.errorMessage();
+    }
+
+    QDBusMessage unreg = m_resourceManager->call(QStringLiteral("unregister"), 0, clientId, ++m_reqno);
+    if (unreg.type() == QDBusMessage::ErrorMessage) {
+        qWarning() << "media: unregister failed:" << unreg.errorMessage();
+    }
 }
 
 void MediaPlugin::acquireResources()
 {
-    if (!m_resourceManager || !m_resourceManager->isValid())
-        return;
-
-    const QStringList groups = {QStringLiteral("ringtone"), QStringLiteral("alarm")};
-    for (const QString& group : groups) {
-        QDBusReply<QVariantList> reply = m_resourceManager->call(QStringLiteral("register"),
-            1, 0, ++m_reqno, 1u, 0u, 0u, 0u, QStringLiteral("plugin/media"), group, 50u);
-
-        if (!reply.isValid()) {
-            qWarning() << "media: register failed for" << group << reply.error().message();
-            continue;
-        }
-
-        QVariantList args = reply.value();
-        if (args.size() < 2) {
-            qWarning() << "media: invalid register reply for" << group;
-            continue;
-        }
-
-        uint clientId = args[1].toUInt();
-        m_clientIds.append(clientId);
-        qDebug() << "media: registered client id" << clientId << "for" << group;
-
-        QDBusMessage acqReply = m_resourceManager->call(QStringLiteral("acquire"), 3, clientId, ++m_reqno);
-        if (acqReply.type() == QDBusMessage::ErrorMessage) {
-            qWarning() << "media: acquire failed for" << group << acqReply.errorMessage();
-        } else {
-            qDebug() << "media: acquire requested for" << group;
-        }
-    }
+    // Keep baseline groups used previously.
+    acquireGroup(QStringLiteral("ringtone"));
+    acquireGroup(QStringLiteral("alarm"));
 }
 
 void MediaPlugin::releaseResources()
 {
-    if (!m_resourceManager || !m_resourceManager->isValid())
+    const QStringList groups = m_groupClients.keys();
+    for (const QString& group : groups)
+        releaseGroup(group);
+}
+
+void MediaPlugin::onPolicyInfo(const QString& type, const QString& media, const QString& group, const QString& state)
+{
+    if (type != QLatin1String("media"))
         return;
 
-    for (uint clientId : m_clientIds) {
-        QDBusMessage reply = m_resourceManager->call(QStringLiteral("release"), 0, clientId, ++m_reqno);
-        if (reply.type() == QDBusMessage::ErrorMessage) {
-            qWarning() << "media: release failed:" << reply.errorMessage();
-        }
-
-        QDBusMessage unreg = m_resourceManager->call(QStringLiteral("unregister"), 0, clientId, ++m_reqno);
-        if (unreg.type() == QDBusMessage::ErrorMessage) {
-            qWarning() << "media: unregister failed:" << unreg.errorMessage();
-        }
+    if (media != QLatin1String("audio_playback") &&
+        media != QLatin1String("audio_recording") &&
+        media != QLatin1String("video_playback") &&
+        media != QLatin1String("video_recording")) {
+        qWarning() << "media: malformed policy info media" << media;
+        return;
     }
 
-    m_clientIds.clear();
+    QString reqState;
+    if (state == QLatin1String("active"))
+        reqState = QStringLiteral("on");
+    else if (state == QLatin1String("inactive"))
+        reqState = QStringLiteral("off");
+    else {
+        qWarning() << "media: malformed policy info state" << state;
+        return;
+    }
+
+    qDebug() << "media: policy info" << media << group << state;
+    if (reqState == QLatin1String("on"))
+        acquireGroup(group);
+    else
+        releaseGroup(group);
+}
+
+int MediaPlugin::privacyValueFromFact() const
+{
+    if (!m_factStore) return 0;
+    FactEntry* e = m_factStore->getEntry(kFactPrivacy);
+    if (!e) return 0;
+    const QString v = e->field(QStringLiteral("value")).toString();
+    if (v == QLatin1String("public")) return 1;
+    return 0; // private/default
+}
+
+int MediaPlugin::bluetoothValueFromFact() const
+{
+    if (!m_factStore) return 0;
+    FactEntry* e = m_factStore->getEntry(kFactBluetooth);
+    if (!e) return 0;
+    const QString v = e->field(QStringLiteral("value")).toString();
+    if (v == QLatin1String("default")) return 0;
+    if (v == QLatin1String("disconnected")) return -1;
+    return 1; // e.g. earpiece
+}
+
+int MediaPlugin::muteValueFromFact() const
+{
+    if (!m_factStore) return 0;
+    FactEntry* e = m_factStore->getEntry(kFactMute);
+    if (!e) return 0;
+    return e->field(QStringLiteral("value")).toInt();
 }
 
 void MediaPlugin::RequestPrivacyOverride(bool value)
 {
-    m_privacy = value;
+    if (m_factStore) {
+        ensureFacts();
+        FactEntry* e = m_factStore->getEntry(kFactPrivacy);
+        if (e)
+            e->setField(QStringLiteral("value"), value ? QStringLiteral("public") : QStringLiteral("default"));
+    } else {
+        m_privacy = value;
+        emit PrivacyOverride(value);
+    }
     qDebug() << "media: RequestPrivacyOverride" << value;
-    emit PrivacyOverride(value);
 }
 
 void MediaPlugin::RequestBluetoothOverride(bool value)
 {
-    m_bluetooth = value;
+    if (m_factStore) {
+        ensureFacts();
+        FactEntry* e = m_factStore->getEntry(kFactBluetooth);
+        if (e)
+            e->setField(QStringLiteral("value"), value ? QStringLiteral("earpiece") : QStringLiteral("default"));
+    } else {
+        m_bluetooth = value;
+        emit BluetoothOverride(value);
+    }
     qDebug() << "media: RequestBluetoothOverride" << value;
-    emit BluetoothOverride(value);
 }
 
 void MediaPlugin::RequestMute(bool value)
 {
-    m_muted = value;
+    if (m_factStore) {
+        ensureFacts();
+        FactEntry* e = m_factStore->getEntry(kFactMute);
+        if (e)
+            e->setField(QStringLiteral("value"), value ? 1 : 0);
+    } else {
+        m_muted = value;
+        emit Mute(value);
+    }
     qDebug() << "media: RequestMute" << value;
-    emit Mute(value);
 }
 
 void MediaPlugin::GetPrivacyOverride()
 {
-    // OHM returned success/error based on policy query; reply contains no args.
-    // State is available via PrivacyOverride signal/query behavior in clients.
-    Q_UNUSED(m_privacy);
+    // OHM: query factstore, queue/signal current value, return method success if query ok.
+    if (!m_factStore) {
+        sendErrorReply(QStringLiteral("org.maemo.Error.Failed"), QStringLiteral("Policy error"));
+        return;
+    }
+    ensureFacts();
+    emitPrivacy(false);
 }
 
 void MediaPlugin::GetBluetoothOverride()
 {
-    Q_UNUSED(m_bluetooth);
+    if (!m_factStore) {
+        sendErrorReply(QStringLiteral("org.maemo.Error.Failed"), QStringLiteral("Policy error"));
+        return;
+    }
+    ensureFacts();
+    emitBluetooth(false);
 }
 
 void MediaPlugin::GetMute()
 {
-    Q_UNUSED(m_muted);
+    if (!m_factStore) {
+        sendErrorReply(QStringLiteral("org.maemo.Error.Failed"), QStringLiteral("Policy error"));
+        return;
+    }
+    ensureFacts();
+    emitMute(false);
+}
+
+void MediaPlugin::emitPrivacy(bool sendNow)
+{
+    Q_UNUSED(sendNow);
+    const bool val = privacyValueFromFact() != 0;
+    m_privacy = val;
+    emit PrivacyOverride(val);
+}
+
+void MediaPlugin::emitBluetooth(bool sendNow)
+{
+    Q_UNUSED(sendNow);
+    const int v = bluetoothValueFromFact();
+    m_bluetooth = (v != 0);
+    emit BluetoothOverride(v != 0);
+}
+
+void MediaPlugin::emitMute(bool sendNow)
+{
+    Q_UNUSED(sendNow);
+    const bool val = muteValueFromFact() != 0;
+    m_muted = val;
+    emit Mute(val);
+}
+
+void MediaPlugin::onFactUpdated(FactEntry* entry, const QString& fieldName, const QVariant& value)
+{
+    Q_UNUSED(fieldName);
+    Q_UNUSED(value);
+    if (!entry)
+        return;
+
+    const QString factName = entry->name();
+    if (factName == QLatin1String(kFactPrivacy)) {
+        emitPrivacy(true);
+    } else if (factName == QLatin1String(kFactBluetooth)) {
+        emitBluetooth(true);
+    } else if (factName == QLatin1String(kFactMute)) {
+        emitMute(true);
+    }
 }
 
 // Compatibility wrappers
@@ -222,12 +446,4 @@ void MediaPlugin::unregisterAudioStream(const QString& group, const QString& app
     const QString pattern = QStringLiteral("<unknown>");
     emit audioStreamChanged(QStringLiteral("unregister"), group, appId, prop, method, pattern);
     sendStreamInfo(QStringLiteral("unregister"), group, appId, prop, method, pattern);
-}
-
-void MediaPlugin::applyStateSignals(bool sendNow)
-{
-    Q_UNUSED(sendNow);
-    emit PrivacyOverride(m_privacy);
-    emit BluetoothOverride(m_bluetooth);
-    emit Mute(m_muted);
 }
