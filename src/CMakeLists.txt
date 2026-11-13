@@ -6,6 +6,7 @@ set(SRCS
     core/resourceclient.cpp
     dbus/clientadaptor.cpp
     dbus/manageradaptor.cpp
+    plugin/pluginmanager.cpp
     policy/securitypolicy.cpp
     policy/prioritypolicy.cpp
     util/logger.cpp
@@ -16,6 +17,9 @@ set(HEADERS
     core/resourceclient.h
     dbus/manageradaptor.h
     dbus/clientadaptor.h
+    plugin/pluginmanager.h
+    plugin/resourcedplugin.h
+    plugin/resourceplugin.h
     policy/securitypolicy.h
     policy/prioritypolicy.h
     util/logger.h)

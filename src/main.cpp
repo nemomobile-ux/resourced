@@ -25,6 +25,7 @@
 
 #include "core/resourcemanager.h"
 #include "dbus/manageradaptor.h"
+#include "plugin/pluginmanager.h"
 #include "util/logger.h"
 
 static QString findConfigFile()
@@ -86,6 +87,17 @@ int main(int argc, char* argv[])
         manager->setDefaultClientPriority(defaultPriority);
         settings.endGroup();
     }
+
+    QString pluginDirectory = QStringLiteral("/usr/lib/resourced/plugins");
+    if (!configFile.isEmpty()) {
+        QSettings settings(configFile, QSettings::IniFormat);
+        settings.beginGroup("Plugins");
+        pluginDirectory = settings.value("Directory", pluginDirectory).toString();
+        settings.endGroup();
+    }
+
+    PluginManager pluginManager(pluginDirectory);
+    pluginManager.loadPlugins();
 
     ManagerAdaptor adaptor(manager);
 
