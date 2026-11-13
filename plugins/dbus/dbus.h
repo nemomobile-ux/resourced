@@ -7,8 +7,11 @@
 
 #include "plugin/resourceplugin.h"
 
+#include <QDBusConnection>
+#include <QHash>
 #include <QObject>
 #include <QString>
+#include <QVariantList>
 
 class DbusPlugin : public ResourcePlugin {
     Q_OBJECT
@@ -20,6 +23,7 @@ public:
     void destroy() override;
 
 public slots:
+    // Compatibility API (Qt-adapted behavior)
     bool addMethod(const QString& busType, const QString& path, const QString& interfaceName,
                    const QString& member, const QString& signature);
     bool delMethod(const QString& busType, const QString& path, const QString& interfaceName,
@@ -29,10 +33,33 @@ public slots:
     bool delSignal(const QString& busType, const QString& path, const QString& interfaceName,
                    const QString& member, const QString& signature, const QString& sender);
     bool addWatch(const QString& busType, const QString& name);
+    bool delWatch(const QString& busType, const QString& name);
+
+signals:
+    void nameOwnerChanged(const QString& busType, const QString& name,
+                          const QString& oldOwner, const QString& newOwner);
+    void signalReceived(const QString& busType, const QString& path, const QString& interfaceName,
+                        const QString& member, const QString& sender, const QVariantList& args);
+
+private slots:
+    void onSystemNameOwnerChanged(const QString& name, const QString& oldOwner, const QString& newOwner);
+    void onSessionNameOwnerChanged(const QString& name, const QString& oldOwner, const QString& newOwner);
+    void onNewSession(const QString& address);
 
 private:
-    void* registerHandler(const QString& busType, const QString& path, const QString& interfaceName,
-                          const QString& member, const QString& signature);
+    QDBusConnection connectionFor(const QString& busType) const;
+    QString normalizeBusType(const QString& busType) const;
+    void setupDynamicSession(const QString& address);
+    void teardownDynamicSession();
+
+    struct WatchKey {
+        QString busType;
+        QString name;
+    };
+
+    QMultiHash<QString, QString> m_watches; // busType -> name (counted by multiple inserts)
+    QString m_dynamicSessionName;
+    bool m_dynamicSessionConnected = false;
 };
 
 #endif // DBUSPLUGIN_H
