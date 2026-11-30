@@ -39,7 +39,8 @@ This installs:
 - `/usr/bin/resourced`
 - `/etc/resourced.conf`
 - `/etc/dbus-1/system.d/org.maemo.resource.manager.conf`
-- `/usr/lib/systemd/user/resourced.service`
+- `/usr/lib/systemd/system/resourced.service`
+- `/usr/share/dbus-1/system-services/org.maemo.resource.manager.service` (D-Bus activation)
 
 ## Run
 

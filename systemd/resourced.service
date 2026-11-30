@@ -4,7 +4,8 @@ After=dbus.service
 Requires=dbus.service
 
 [Service]
-Type=simple
+Type=dbus
+BusName=org.maemo.resource.manager
 ExecStart=/usr/bin/resourced
 Restart=on-failure
 RestartSec=2s

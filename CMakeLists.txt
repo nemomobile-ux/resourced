@@ -23,6 +23,7 @@ add_subdirectory(src)
 add_subdirectory(tests)
 
 
-install(FILES systemd/resourced.service DESTINATION /usr/lib/systemd/user)
+install(FILES systemd/resourced.service DESTINATION /usr/lib/systemd/system)
+install(FILES systemd/org.maemo.resource.manager.service DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system-services)
 install(FILES config/resourced.conf DESTINATION /etc)
 install(FILES config/org.maemo.resource.manager.conf DESTINATION /etc/dbus-1/system.d)

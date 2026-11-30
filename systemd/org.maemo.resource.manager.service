@@ -1,0 +1,5 @@
+[D-BUS Service]
+Name=org.maemo.resource.manager
+Exec=/bin/false
+User=root
+SystemdService=resourced.service
