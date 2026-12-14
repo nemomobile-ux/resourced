@@ -37,24 +37,10 @@ target_include_directories(resourced PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR}
 )
 find_path(QDBUSMESSAGE_P_H qdbusmessage_p.h
-    HINTS /usr/include/x86_64-linux-gnu/qt6
+    HINTS ${Qt6DBus_INCLUDE_DIRS}
     PATH_SUFFIXES
-        QtDBus/6.10.2/QtDBus/private
-        QtDBus/6.9.0/QtDBus/private
-        QtDBus/6.8.3/QtDBus/private
-        QtDBus/6.8.0/QtDBus/private
-        QtDBus/6.7.2/QtDBus/private
-        QtDBus/6.7.0/QtDBus/private
-        QtDBus/6.6.3/QtDBus/private
-        QtDBus/6.6.0/QtDBus/private
-        QtDBus/6.5.3/QtDBus/private
-        QtDBus/6.5.0/QtDBus/private
-        QtDBus/6.4.3/QtDBus/private
-        QtDBus/6.4.0/QtDBus/private
-        QtDBus/6.3.2/QtDBus/private
-        QtDBus/6.3.0/QtDBus/private
-        QtDBus/6.2.4/QtDBus/private
-        QtDBus/6.2.0/QtDBus/private
+        QtDBus/${Qt6DBus_VERSION}/QtDBus/private
+        QtDBus/private
 )
 if(QDBUSMESSAGE_P_H)
     set(_qdbus_private_dir "${QDBUSMESSAGE_P_H}")
@@ -64,24 +50,10 @@ if(QDBUSMESSAGE_P_H)
 endif()
 
 find_path(QGLOBAL_P_H qglobal_p.h
-    HINTS /usr/include/x86_64-linux-gnu/qt6
+    HINTS ${Qt6Core_INCLUDE_DIRS}
     PATH_SUFFIXES
-        QtCore/6.10.2/QtCore/private
-        QtCore/6.9.0/QtCore/private
-        QtCore/6.8.3/QtCore/private
-        QtCore/6.8.0/QtCore/private
-        QtCore/6.7.2/QtCore/private
-        QtCore/6.7.0/QtCore/private
-        QtCore/6.6.3/QtCore/private
-        QtCore/6.6.0/QtCore/private
-        QtCore/6.5.3/QtCore/private
-        QtCore/6.5.0/QtCore/private
-        QtCore/6.4.3/QtCore/private
-        QtCore/6.4.0/QtCore/private
-        QtCore/6.3.2/QtCore/private
-        QtCore/6.3.0/QtCore/private
-        QtCore/6.2.4/QtCore/private
-        QtCore/6.2.0/QtCore/private
+        QtCore/${Qt6Core_VERSION}/QtCore/private
+        QtCore/private
 )
 if(QGLOBAL_P_H)
     set(_qcore_private_dir "${QGLOBAL_P_H}")
