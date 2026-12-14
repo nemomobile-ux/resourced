@@ -6,7 +6,6 @@ target_link_libraries(fsif PRIVATE Qt6::Core)
 
 set_target_properties(fsif PROPERTIES
     PREFIX "lib"
-    VERSION 0.0.1
-    SOVERSION 0)
+    NO_SONAME 1)
 
 install(TARGETS fsif LIBRARY DESTINATION /usr/lib/resourced/plugins)

@@ -6,7 +6,6 @@ target_link_libraries(dspep PRIVATE Qt6::Core)
 
 set_target_properties(dspep PROPERTIES
     PREFIX "lib"
-    VERSION 0.0.1
-    SOVERSION 0)
+    NO_SONAME 1)
 
 install(TARGETS dspep LIBRARY DESTINATION /usr/lib/resourced/plugins)

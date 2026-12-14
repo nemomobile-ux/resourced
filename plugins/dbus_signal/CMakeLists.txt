@@ -6,7 +6,6 @@ target_link_libraries(dbus_signal PRIVATE Qt6::Core Qt6::DBus)
 
 set_target_properties(dbus_signal PROPERTIES
     PREFIX "lib"
-    VERSION 0.0.1
-    SOVERSION 0)
+    NO_SONAME 1)
 
 install(TARGETS dbus_signal LIBRARY DESTINATION /usr/lib/resourced/plugins)
