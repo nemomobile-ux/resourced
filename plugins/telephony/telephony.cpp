@@ -20,6 +20,8 @@
 #include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDBusReply>
 #include <QDBusVariant>
 #include <QDBusVirtualObject>
@@ -695,13 +697,14 @@ void TelephonyPlugin::applyPolicy(const QString& path, CallState requestedState)
             updateResourceControl();
             return;
         }
-        // Put existing active calls on hold, then activate requested.
+        // Put existing active calls on hold first, then activate requested (OHM policy).
         for (auto it = m_calls.begin(); it != m_calls.end(); ++it) {
             if (it.key() == path) continue;
             if (it.value().state == StateActive) {
                 publishCallAction(it.value().id, QStringLiteral("onhold"));
-                it.value().state = StateOnHold;
-                updateCallFact(it.value());
+                it.value().order = m_holdOrder++;
+                it.value().state = StateOnHold; // autohold in OHM depends on action; keep onhold fact state
+                updateCallFact(it.value(), true, false, true, false, false);
                 emit callStateChanged(it.key(), stateName(it.value().state));
             }
         }
@@ -741,10 +744,19 @@ bool TelephonyPlugin::call_request(const QString& path, bool incoming, int n)
         call->dir = incoming ? DirIncoming : DirOutgoing;
     }
 
-    // Policy: allow creation if possible
+    // OHM policy applies to requested state (created for new call requests).
     applyPolicy(path, StateCreated);
     call = findCallByPath(path);
-    return call && (call->state == StateCreated || call->state == StateCallout);
+    if (!call)
+        return false;
+    // Outgoing calls may be represented as callout in OHM-compatible state naming.
+    if (!incoming && call->state == StateCreated) {
+        call->state = StateCallout;
+        updateCallFact(*call);
+        emit callStateChanged(path, stateName(call->state));
+        updateResourceControl();
+    }
+    return (call->state == StateCreated || call->state == StateCallout);
 }
 
 bool TelephonyPlugin::RequestAccept(const QString& path)
@@ -769,6 +781,9 @@ bool TelephonyPlugin::RequestHold(const QString& path, bool hold)
     CallInfo* call = findCallByPath(path);
     if (!call)
         return false;
+    if (hold) {
+        call->order = 0;
+    }
     publishCallAction(call->id, hold ? QStringLiteral("onhold") : QStringLiteral("active"));
     applyPolicy(path, hold ? StateOnHold : StateActive);
     call = findCallByPath(path);
@@ -1018,25 +1033,87 @@ void TelephonyPlugin::onTpNewChannels(const QDBusMessage& message)
     if (first.canConvert<QVariantList>()) {
         const QVariantList channels = first.toList();
         for (const QVariant& ch : channels) {
-            if (!ch.canConvert<QDBusArgument>())
-                continue;
-            const QDBusArgument st = ch.value<QDBusArgument>();
-            st.beginStructure();
-            QDBusObjectPath objPath;
+            QString path;
             QVariantMap props;
-            st >> objPath >> props;
-            st.endStructure();
-            handleTelepathyChannel(objPath.path(), message.service(), props);
+            if (ch.canConvert<QDBusArgument>()) {
+                const QDBusArgument st = ch.value<QDBusArgument>();
+                st.beginStructure();
+                QDBusObjectPath objPath;
+                st >> objPath >> props;
+                st.endStructure();
+                path = objPath.path();
+            }
+            if (!path.isEmpty()) {
+                handleTelepathyChannel(path, message.service(), props);
+                requestChannelProperties(message.service(), path);
+            }
         }
     }
 }
 
 void TelephonyPlugin::ensureCallKnown(const QString& path, const QString& service)
 {
-    if (path.isEmpty() || findCallByPath(path))
+    if (path.isEmpty())
         return;
-    // Unknown channel seen from state signal; register conservatively.
+    if (findCallByPath(path))
+        return;
+    // Unknown channel seen from state signal; register conservatively and try to enrich.
     registerCall(path, service, QString(), true, false, false, true);
+    if (!service.isEmpty())
+        requestChannelProperties(service, path);
+}
+
+void TelephonyPlugin::requestChannelProperties(const QString& service, const QString& path)
+{
+    if (service.isEmpty() || path.isEmpty())
+        return;
+    QDBusInterface props(service, path, QStringLiteral("org.freedesktop.DBus.Properties"),
+                         QDBusConnection::sessionBus());
+    if (!props.isValid())
+        return;
+
+    QDBusPendingCall call = props.asyncCall(QStringLiteral("GetAll"),
+                                            QStringLiteral("org.freedesktop.Telepathy.Channel"));
+    QDBusPendingCallWatcher* watcher = new QDBusPendingCallWatcher(call, this);
+    watcher->setProperty("tpService", service);
+    watcher->setProperty("tpPath", path);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, &TelephonyPlugin::onChannelPropertiesFetched);
+}
+
+void TelephonyPlugin::onChannelPropertiesFetched()
+{
+    QDBusPendingCallWatcher* watcher = qobject_cast<QDBusPendingCallWatcher*>(sender());
+    if (!watcher)
+        return;
+    const QString service = watcher->property("tpService").toString();
+    const QString path = watcher->property("tpPath").toString();
+    watcher->deleteLater();
+
+    QDBusPendingReply<QVariantMap> reply = *watcher;
+    if (!reply.isValid()) {
+        // Try Call1 interface properties as fallback.
+        QDBusInterface props(service, path, QStringLiteral("org.freedesktop.DBus.Properties"),
+                             QDBusConnection::sessionBus());
+        if (props.isValid()) {
+            QDBusPendingCall call = props.asyncCall(QStringLiteral("GetAll"),
+                                                    QStringLiteral("org.freedesktop.Telepathy.Channel.Type.Call1"));
+            QDBusPendingCallWatcher* w2 = new QDBusPendingCallWatcher(call, this);
+            w2->setProperty("tpService", service);
+            w2->setProperty("tpPath", path);
+            w2->setProperty("call1Fallback", true);
+            connect(w2, &QDBusPendingCallWatcher::finished, this, [this, w2, service, path]() {
+                QDBusPendingReply<QVariantMap> r = *w2;
+                w2->deleteLater();
+                if (r.isValid())
+                    handleTelepathyChannel(path, service, r.value());
+            });
+        }
+        return;
+    }
+
+    QVariantMap props = reply.value();
+    // Also try to get Interfaces property-derived info not in Channel interface; merge minimal hints.
+    handleTelepathyChannel(path, service, props);
 }
 
 void TelephonyPlugin::onTpChannelClosed(const QDBusMessage& message)

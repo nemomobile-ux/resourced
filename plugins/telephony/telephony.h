@@ -105,10 +105,12 @@ private slots:
     void onTpHoldStateChanged(const QDBusMessage& message);
     void onTpCallStateChanged(const QDBusMessage& message);
     void onTpPropertiesChanged(const QDBusMessage& message);
+    void onChannelPropertiesFetched();
 
 private:
     void handleTelepathyChannel(const QString& channelPath, const QString& service, const QVariantMap& properties);
     void ensureCallKnown(const QString& path, const QString& service = QString());
+    void requestChannelProperties(const QString& service, const QString& path);
     static QString stateName(CallState state);
     static CallState stateFromName(const QString& name);
     static QString dirName(CallDir dir);
@@ -149,6 +151,7 @@ private:
     FactEntry* m_emergencyFact = nullptr;
     bool m_emergencyOn = false;
     int m_nextCallId = 1;
+    int m_holdOrder = 1;
 
     bool m_policyObjectRegistered = false;
     bool m_telephonyObjectRegistered = false;
