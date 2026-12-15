@@ -32,6 +32,8 @@ add_executable(resourced
     ${GENERATED_SOURCES}
 )
 
+set_target_properties(resourced PROPERTIES ENABLE_EXPORTS ON)
+
 target_include_directories(resourced PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_BINARY_DIR}
