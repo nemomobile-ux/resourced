@@ -50,9 +50,7 @@ private slots:
 private:
     void registerClient(const QDBusMessage& message, const QDBusConnection& connection);
     void unregisterClient(const QDBusObjectPath& path);
-    void acquireClient(const QDBusMessage& message, const QDBusConnection& connection);
 
-    uint m_clientsCount;
 
     void printDebug(const QDBusMessage& message);
 

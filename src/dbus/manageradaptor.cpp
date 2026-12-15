@@ -20,7 +20,6 @@
 #include "manageradaptor.h"
 #include "core/resourceclient.h"
 #include "core/resourcemanager.h"
-#include "dbus/clientadaptor.h"
 #include "util/logger.h"
 
 #include <QDBusConnection>
@@ -68,7 +67,6 @@ static uint32_t incomingSerial(const QDBusMessage& message)
 
 ManagerAdaptor::ManagerAdaptor(ResourceManager* parent)
     : QDBusVirtualObject(parent)
-    , m_clientsCount(0)
 {
     connect(parent, &ResourceManager::grantResource,
         this, &ManagerAdaptor::sendGrant);
@@ -287,31 +285,18 @@ void ManagerAdaptor::registerClient(const QDBusMessage& message, const QDBusConn
         client->setKlass(klass);
         client->setMode(mode);
         client->setPriority(priority);
-        uint clientId = m_clientsCount + 1;
-        m_clientsCount = m_clientsCount + 1;
 
-        // Register object path on DBus
-        QString path = QString("/org/maemo/resource/client%1")
-                           .arg(clientId);
-        client->setClientID(clientId);
-        client->setObjectPath(path);
+        // The client library numbers its resource sets itself, from 1 in every process. It expects this number in
+        // the replies and serves the object path made of it, so a client is identified by its service name and id.
+        client->setClientID(id);
+        client->setObjectPath(QString("/org/maemo/resource/client%1").arg(id));
         client->setServiceName(message.service());
 
-        ClientAdaptor* clientAdaptor = new ClientAdaptor(client);
-        bool ok = QDBusConnection::systemBus().registerVirtualObject(
-            path,
-            clientAdaptor);
-
-        if (!ok) {
-            qCWarning(lcResourceDaemonCoreLog) << Q_FUNC_INFO << "Cannot register client object" + path;
-            replyArgs << 0 << 0 << 0 << -1 << "Cannot register client object";
-        } else {
-            replyArgs << (int)9
-                      << (uint)client->clientID()
-                      << (uint)reqno
-                      << (uint)0
-                      << QStringLiteral("OK");
-        }
+        replyArgs << (int)9
+                  << (uint)id
+                  << (uint)reqno
+                  << (int)0
+                  << QStringLiteral("OK");
     } else {
         qCWarning(lcResourceDaemonCoreLog) << Q_FUNC_INFO << "Sender not allowed:" << message.service();
         replyArgs << 0 << 0 << 0 << -1 << "Sender not allowed";
@@ -356,70 +341,6 @@ void ManagerAdaptor::unregisterClient(const QDBusObjectPath& path)
     qCDebug(lcResourceDaemonCoreLog) << Q_FUNC_INFO << "Client unregistered:" + path.path();
 }
 
-void ManagerAdaptor::acquireClient(const QDBusMessage& message, const QDBusConnection& connection)
-{
-    const auto args = message.arguments();
-    const int resourceType = args[0].toInt(); // usually 3 (event)
-    const uint rsetId = args[1].toUInt(); // ResourceSet id
-    const uint reqno = args[2].toUInt();
-
-    ResourceClient* client = nullptr;
-    for (auto c : parent()->clients()) {
-        if (c->clientID() == rsetId) {
-            client = c;
-            break;
-        }
-    }
-    if (!client) {
-        qCDebug(lcResourceDaemonCoreLog) << Q_FUNC_INFO << "acquireClient: client not found:" << rsetId;
-        return;
-    }
-
-    QVariantList replyArgs;
-    replyArgs << (int)9
-              << (uint)client->clientID()
-              << (uint)reqno
-              << (uint)0
-              << QStringLiteral("OK");
-
-    QDBusMessage reply = message.createReply(replyArgs);
-
-    qCDebug(lcResourceDaemonCoreLog) << Q_FUNC_INFO << "==== send messsage ==========";
-    qCDebug(lcResourceDaemonCoreLog) << "Type   : " << replyArgs[0].toInt();
-    qCDebug(lcResourceDaemonCoreLog) << "ID     : " << replyArgs[1].toUInt();
-    qCDebug(lcResourceDaemonCoreLog) << "Req NO : " << replyArgs[2].toUInt();
-
-    if (incomingSerial(message) != 0)
-        connection.send(reply);
-
-    qCDebug(lcResourceDaemonCoreLog) << Q_FUNC_INFO << "ACQUIRE completed for client" + client->objectPath();
-
-    if (client->serviceName().isEmpty()) {
-        qCWarning(lcResourceDaemonCoreLog) << Q_FUNC_INFO << "Client serviceName is empty, cannot call grant()";
-        return;
-    }
-
-    QDBusMessage grant = QDBusMessage::createMethodCall(
-        client->serviceName(),
-        client->objectPath(), // /org/maemo/resource/clientX
-        QStringLiteral("org.maemo.resource.client"),
-        QStringLiteral("grant"));
-
-    // grant(int32 rtype, uint32 id, uint32 reqno, uint32 mask)
-    grant << (int)5
-          << (uint)client->clientID()
-          << (uint)reqno
-          << (uint)1024; // обычно mask/share
-
-    if (incomingSerial(message) != 0)
-        connection.send(grant);
-    qCDebug(lcResourceDaemonCoreLog)  << Q_FUNC_INFO << "Sent grant() to client:"
-                    << client->objectPath()
-                    << "rtype=" << 5
-                    << "id=" << client->clientID()
-                    << "reqno=" << reqno;
-}
-
 void ManagerAdaptor::printDebug(const QDBusMessage& message)
 {
     if (message.arguments().count() < 3) {
@@ -450,7 +371,7 @@ void ManagerAdaptor::handleAcquire(const QDBusMessage &message, const QDBusConne
     const uint reqno = args[2].toUInt();
 
            // Найти клиента по ID
-    ResourceClient *client = parent()->findClientById(clientId);
+    ResourceClient* client = parent()->findClient(message.service(), clientId);
     if (!client) {
         qCWarning(lcResourceDaemonCoreLog) << "acquire: client not found" << clientId;
         QVariantList replyArgs;
@@ -475,6 +396,25 @@ void ManagerAdaptor::handleAcquire(const QDBusMessage &message, const QDBusConne
     if (requestedMask & 128) requestedResources << "Location";
     if (requestedMask & 256) requestedResources << "Network";
     if (requestedMask & 512) requestedResources << "Display";
+    if (requestedMask & 1024)
+        requestedResources << "ScaleButton";
+    if (requestedMask & 2048)
+        requestedResources << "SnapButton";
+    if (requestedMask & 4096)
+        requestedResources << "LensCover";
+    if (requestedMask & 8192)
+        requestedResources << "HeadsetButtons";
+
+    // The client library waits for this status before it accepts the grant
+    QVariantList replyArgs;
+    replyArgs << (int)9
+              << (uint)client->clientID()
+              << (uint)reqno
+              << (int)0
+              << QStringLiteral("OK");
+    QDBusMessage reply = message.createReply(replyArgs);
+    if (incomingSerial(message) != 0)
+        connection.send(reply);
 
     parent()->requestResources(client, requestedResources);
     client->setPendingReqno(reqno);
@@ -501,7 +441,7 @@ void ManagerAdaptor::handleRelease(const QDBusMessage &message, const QDBusConne
     uint clientId = args[1].toUInt();
     uint reqno = args[2].toUInt();
 
-    ResourceClient *client = parent()->findClientById(clientId);
+    ResourceClient* client = parent()->findClient(message.service(), clientId);
     if (!client) {
         qCWarning(lcResourceDaemonCoreLog) << "release: client not found" << clientId;
         QVariantList replyArgs;
@@ -519,7 +459,7 @@ void ManagerAdaptor::handleRelease(const QDBusMessage &message, const QDBusConne
     replyArgs << (int)9
               << (uint)client->clientID()
               << (uint)reqno
-              << (uint)0
+              << (int)0
               << QStringLiteral("OK");
     QDBusMessage reply = message.createReply(replyArgs);
     if (incomingSerial(message) != 0)
@@ -544,7 +484,7 @@ void ManagerAdaptor::handleUnregister(const QDBusMessage &message, const QDBusCo
     uint clientId = args[1].toUInt();
     uint reqno = args[2].toUInt();
 
-    ResourceClient *client = parent()->findClientById(clientId);
+    ResourceClient* client = parent()->findClient(message.service(), clientId);
     if (!client) {
         qCWarning(lcResourceDaemonCoreLog) << "unregister: client not found" << clientId;
         QVariantList replyArgs;
@@ -567,7 +507,7 @@ void ManagerAdaptor::handleUnregister(const QDBusMessage &message, const QDBusCo
     replyArgs << (int)9
               << (uint)clientId
               << (uint)reqno
-              << (uint)0
+              << (int)0
               << QStringLiteral("OK");
     QDBusMessage reply = message.createReply(replyArgs);
     if (incomingSerial(message) != 0)
@@ -599,7 +539,7 @@ void ManagerAdaptor::handleUpdate(const QDBusMessage &message, const QDBusConnec
     QString mode = args[8].toString();
     uint priority = args[9].toUInt();
 
-    ResourceClient *client = parent()->findClientById(clientId);
+    ResourceClient* client = parent()->findClient(message.service(), clientId);
     if (!client) {
         qCWarning(lcResourceDaemonCoreLog) << "update: client not found" << clientId;
         QVariantList replyArgs;
@@ -624,7 +564,7 @@ void ManagerAdaptor::handleUpdate(const QDBusMessage &message, const QDBusConnec
     replyArgs << (int)9
               << (uint)client->clientID()
               << (uint)reqno
-              << (uint)0
+              << (int)0
               << QStringLiteral("OK");
     QDBusMessage reply = message.createReply(replyArgs);
     if (incomingSerial(message) != 0)
@@ -655,7 +595,7 @@ void ManagerAdaptor::handleAudio(const QDBusMessage &message, const QDBusConnect
     QString method = args[6].toString();   // match method, например "prefix", "regex"
     QString pattern = args[7].toString();
 
-    ResourceClient *client = parent()->findClientById(clientId);
+    ResourceClient* client = parent()->findClient(message.service(), clientId);
     if (!client) {
         qCWarning(lcResourceDaemonCoreLog) << "audio: client not found" << clientId;
         QVariantList replyArgs;
@@ -674,7 +614,7 @@ void ManagerAdaptor::handleAudio(const QDBusMessage &message, const QDBusConnect
     replyArgs << (int)9
               << (uint)client->clientID()
               << (uint)reqno
-              << (uint)0
+              << (int)0
               << QStringLiteral("OK");
     QDBusMessage reply = message.createReply(replyArgs);
     if (incomingSerial(message) != 0)
@@ -700,7 +640,7 @@ void ManagerAdaptor::handleVideo(const QDBusMessage &message, const QDBusConnect
     uint reqno = args[2].toUInt();
     uint pid = args[3].toUInt();
 
-    ResourceClient *client = parent()->findClientById(clientId);
+    ResourceClient* client = parent()->findClient(message.service(), clientId);
     if (!client) {
         qCWarning(lcResourceDaemonCoreLog) << "video: client not found" << clientId;
         QVariantList replyArgs;
@@ -718,7 +658,7 @@ void ManagerAdaptor::handleVideo(const QDBusMessage &message, const QDBusConnect
     replyArgs << (int)9
               << (uint)client->clientID()
               << (uint)reqno
-              << (uint)0
+              << (int)0
               << QStringLiteral("OK");
     QDBusMessage reply = message.createReply(replyArgs);
     if (incomingSerial(message) != 0)
@@ -738,7 +678,7 @@ void ManagerAdaptor::sendGrant(ResourceClient *client, uint reqno, uint grantedM
         "org.maemo.resource.client",
         "grant"
         );
-    grantCall << (int)9 << client->clientID() << reqno << grantedMask;
+    grantCall << (int)5 << client->clientID() << reqno << grantedMask;
 
     QDBusConnection::systemBus().asyncCall(grantCall);
     qCDebug(lcResourceDaemonCoreLog) << "Sent grant to" << client->objectPath() << "reqno" << reqno << "mask" << grantedMask;
@@ -775,6 +715,6 @@ void ManagerAdaptor::sendAdvice(ResourceClient *client, uint reqno, uint adviceM
         "org.maemo.resource.client",
         "advice"
         );
-    adviceCall << (int)9 << client->clientID() << reqno << adviceMask;
+    adviceCall << (int)6 << client->clientID() << reqno << adviceMask;
     QDBusConnection::systemBus().asyncCall(adviceCall);
 }

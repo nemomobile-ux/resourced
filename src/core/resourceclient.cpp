@@ -123,4 +123,12 @@ void ResourceClient::syncResourcesFromMask(uint mask)
     if (mask & 128) m_resources << "Location";
     if (mask & 256) m_resources << "Network";
     if (mask & 512) m_resources << "Display";
+    if (mask & 1024)
+        m_resources << "ScaleButton";
+    if (mask & 2048)
+        m_resources << "SnapButton";
+    if (mask & 4096)
+        m_resources << "LensCover";
+    if (mask & 8192)
+        m_resources << "HeadsetButtons";
 }
