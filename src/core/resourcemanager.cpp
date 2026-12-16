@@ -54,15 +54,14 @@ void ResourceManager::destroyClient(ResourceClient* client)
     qCDebug(lcResourceDaemonCoreLog) << Q_FUNC_INFO << "Client destroyed" << client->objectPath();
 
     releaseAll(client);
-    QDBusConnection::systemBus().unregisterObject(client->objectPath());
     m_clients.removeAll(client);
     client->deleteLater();
 }
 
-ResourceClient *ResourceManager::findClientById(uint id) const
+ResourceClient* ResourceManager::findClient(const QString& serviceName, uint id) const
 {
     for (ResourceClient* client : m_clients) {
-        if (client->clientID() == id)
+        if (client->serviceName() == serviceName && client->clientID() == id)
             return client;
     }
     return nullptr;
@@ -230,6 +229,14 @@ void ResourceManager::reevaluateClient(ResourceClient *client, uint reqno)
         case 128: return "Location";
         case 256: return "Network";
         case 512: return "Display";
+        case 1024:
+            return "ScaleButton";
+        case 2048:
+            return "SnapButton";
+        case 4096:
+            return "LensCover";
+        case 8192:
+            return "HeadsetButtons";
         default:  return QString();
         }
     };
@@ -241,7 +248,7 @@ void ResourceManager::reevaluateClient(ResourceClient *client, uint reqno)
     }
 
     uint removed = currentGranted & ~requested;
-    for (uint bit = 1; bit <= 512; bit <<= 1) {
+    for (uint bit = 1; bit <= 8192; bit <<= 1) {
         if (!(removed & bit))
             continue;
         QString name = bitToName(bit);
@@ -258,7 +265,7 @@ void ResourceManager::reevaluateClient(ResourceClient *client, uint reqno)
 
     uint added = requested & ~currentGranted;
     uint grantedAdded = 0;
-    for (uint bit = 1; bit <= 512; bit <<= 1) {
+    for (uint bit = 1; bit <= 8192; bit <<= 1) {
         if (!(added & bit))
             continue;
         QString name = bitToName(bit);
@@ -381,5 +388,13 @@ uint ResourceManager::resourceMask(const QString &resource)
     if (resource == "Location")       return 1 << 7; // 128
     if (resource == "Network")        return 1 << 8; // 256
     if (resource == "Display")        return 1 << 9; // 512
+    if (resource == "ScaleButton")
+        return 1 << 10; // 1024
+    if (resource == "SnapButton")
+        return 1 << 11; // 2048
+    if (resource == "LensCover")
+        return 1 << 12; // 4096
+    if (resource == "HeadsetButtons")
+        return 1 << 13; // 8192
     return 0;
 }

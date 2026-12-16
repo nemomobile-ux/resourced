@@ -1,10 +1,11 @@
 #include "tst_manageradaptor.h"
-#include "core/resourcemanager.h"
 #include "core/resourceclient.h"
+#include "core/resourcemanager.h"
 #include "dbus/manageradaptor.h"
-#include <QTest>
-#include <QDBusMessage>
 #include <QDBusConnection>
+#include <QDBusMessage>
+#include <QSignalSpy>
+#include <QTest>
 
 void tst_ManagerAdaptor::init()
 {
@@ -58,6 +59,40 @@ void tst_ManagerAdaptor::testAcquireMessage()
     bool handled = m_adaptor->handleMessage(acqMsg, QDBusConnection::sessionBus());
     QVERIFY(handled);
     QCOMPARE(client->pendingReqno(), 42u);
+}
+
+static QDBusMessage managerCall(const QString& service, const QString& member)
+{
+    return QDBusMessage::createMethodCall(service, "/org/maemo/resource/manager", "org.maemo.resource.manager", member);
+}
+
+void tst_ManagerAdaptor::testClientsWithSameId()
+{
+    // Every process numbers its resource sets from 1
+    const uint scaleButton = 1024;
+    const uint audioPlayback = 1;
+    QDBusMessage homeMsg = managerCall("org.nemomobile.home", "register");
+    homeMsg << 0 << 1u << 1u << scaleButton << 0u << 0u << 0u << "home" << "event" << 2u;
+    QDBusMessage musicMsg = managerCall("org.nemomobile.music", "register");
+    musicMsg << 0 << 1u << 1u << audioPlayback << 0u << 0u << 0u << "music" << "player" << 2u;
+    m_adaptor->handleMessage(homeMsg, QDBusConnection::sessionBus());
+    m_adaptor->handleMessage(musicMsg, QDBusConnection::sessionBus());
+
+    QSignalSpy granted(m_mgr, &ResourceManager::grantResource);
+    QDBusMessage homeAcquire = managerCall("org.nemomobile.home", "acquire");
+    homeAcquire << 3 << 1u << 2u;
+    m_adaptor->handleMessage(homeAcquire, QDBusConnection::sessionBus());
+    QCOMPARE(granted.count(), 1);
+    QCOMPARE(granted.last().at(2).toUInt(), scaleButton);
+
+    QDBusMessage musicAcquire = managerCall("org.nemomobile.music", "acquire");
+    musicAcquire << 3 << 1u << 2u;
+    m_adaptor->handleMessage(musicAcquire, QDBusConnection::sessionBus());
+    QCOMPARE(granted.count(), 2);
+    QCOMPARE(granted.last().at(2).toUInt(), audioPlayback);
+
+    QVERIFY(m_mgr->findClient("org.nemomobile.home", 1)->hasResource("ScaleButton"));
+    QVERIFY(m_mgr->findClient("org.nemomobile.music", 1)->hasResource("AudioPlayback"));
 }
 
 void tst_ManagerAdaptor::testUnregisterMessage()

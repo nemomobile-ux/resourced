@@ -14,6 +14,7 @@ private slots:
     void cleanup();
     void testRegisterMessage();
     void testAcquireMessage();
+    void testClientsWithSameId();
     void testUnregisterMessage();
     void testReleaseMessage();
     void testUpdateMessage();

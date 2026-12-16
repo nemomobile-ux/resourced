@@ -45,7 +45,7 @@ public:
     ResourceClient* createClient(const QDBusMessage& message,
         int priority);
     void destroyClient(ResourceClient* client);
-    ResourceClient* findClientById(uint id) const;
+    ResourceClient* findClient(const QString& serviceName, uint id) const;
 
     QList<ResourceClient*> clients() const { return m_clients; }
 
